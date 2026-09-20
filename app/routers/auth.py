@@ -328,6 +328,19 @@ async def forgot_password(body: ForgotRequest, db: Session = Depends(get_db)):
     return {"ok": True, "message": "If that email is registered, a reset link has been sent."}
 
 
+@router.get("/reset-token-info")
+async def reset_token_info(token: str, db: Session = Depends(get_db)):
+    now = datetime.now(timezone.utc).isoformat()
+    row = db.execute(
+        text("SELECT et.used_at, et.expires_at, u.email FROM email_tokens et "
+             "JOIN users u ON u.id = et.user_id WHERE et.token=:tok AND et.type='reset'"),
+        {"tok": token}
+    ).mappings().fetchone()
+    if not row or row["used_at"] or row["expires_at"] < now:
+        raise HTTPException(400, "Invalid or expired reset link")
+    return {"email": row["email"]}
+
+
 @router.post("/reset-password")
 async def reset_password(body: ResetRequest, db: Session = Depends(get_db)):
     if len(body.password) < 8:

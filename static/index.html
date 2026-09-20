@@ -1247,16 +1247,28 @@ async function showResetScreen(token) {
   _authPanel('authReset');
   const el = document.getElementById('authReset');
   el.dataset.token = token || '';
-  // Validate token immediately so user gets early feedback
+  document.getElementById('resetForEmail').textContent = '';
+  document.getElementById('resetEmail').value = '';
   if (!token) {
     document.getElementById('resetError').textContent = 'Invalid or missing reset link.';
     document.getElementById('resetBtn').disabled = true;
     return;
   }
-  // Quick pre-check by attempting a dummy reset — actually just show form and let submit handle it
-  // Token validity is checked server-side on submit; no need to expose a validation endpoint
   document.getElementById('resetError').textContent = '';
   document.getElementById('resetBtn').disabled = false;
+  // Fetch which account this link belongs to: shows the user which email is being reset,
+  // and fills a hidden username field so password managers save the (email, password) pair.
+  try {
+    const r = await fetch(`${API}/api/auth/reset-token-info?token=${encodeURIComponent(token)}`);
+    const d = await r.json();
+    if (r.ok && d.email) {
+      document.getElementById('resetEmail').value = d.email;
+      document.getElementById('resetForEmail').textContent = `Resetting password for ${d.email}`;
+    } else {
+      document.getElementById('resetError').textContent = d.detail || 'This reset link is invalid or has expired.';
+      document.getElementById('resetBtn').disabled = true;
+    }
+  } catch(e) { /* non-critical: submit will still validate token server-side */ }
 }
 
 function renderUserPill() {
@@ -1277,7 +1289,8 @@ function renderUserPill() {
   if (ub) ub.style.display = 'block';
 }
 
-async function doLogin() {
+async function doLogin(e) {
+  if (e) e.preventDefault();
   const btn = document.getElementById('loginBtn');
   const err = document.getElementById('loginError');
   const email = document.getElementById('loginEmail').value.trim();
@@ -1303,7 +1316,8 @@ async function doLogin() {
   finally { btn.disabled = false; btn.textContent = 'Sign in'; }
 }
 
-async function doRegister() {
+async function doRegister(e) {
+  if (e) e.preventDefault();
   const btn = document.getElementById('registerBtn');
   const err = document.getElementById('registerError');
   const suc = document.getElementById('registerSuccess');
@@ -1325,7 +1339,8 @@ async function doRegister() {
   finally { btn.disabled = false; btn.textContent = 'Create account'; }
 }
 
-async function doForgot() {
+async function doForgot(e) {
+  if (e) e.preventDefault();
   const btn = document.getElementById('forgotBtn');
   const err = document.getElementById('forgotError');
   const suc = document.getElementById('forgotSuccess');
@@ -1343,7 +1358,8 @@ async function doForgot() {
   finally { btn.disabled = false; btn.textContent = 'Send reset link'; }
 }
 
-async function doReset() {
+async function doReset(e) {
+  if (e) e.preventDefault();
   const btn   = document.getElementById('resetBtn');
   const err   = document.getElementById('resetError');
   const suc   = document.getElementById('resetSuccess');
@@ -4640,14 +4656,15 @@ function checkOverlapGuardrail(type, departsAt, arrivesAt, excludeId, onProceed)
 
     <!-- LOGIN -->
     <div id="authLogin">
+      <form id="loginFormEl" onsubmit="doLogin(event);return false;" autocomplete="on">
       <div class="auth-title">Sign in</div>
       <div class="auth-field"><label>Email</label>
-        <input type="email" id="loginEmail" autocomplete="email" placeholder="you@example.com">
+        <input type="email" id="loginEmail" name="email" autocomplete="username" placeholder="you@example.com">
       </div>
       <div class="auth-field"><label>Password</label>
-        <input type="password" id="loginPassword" autocomplete="current-password" placeholder="••••••••">
+        <input type="password" id="loginPassword" name="password" autocomplete="current-password" placeholder="••••••••">
       </div>
-      <button class="auth-btn" id="loginBtn" onclick="doLogin()">Sign in</button>
+      <button class="auth-btn" type="submit" id="loginBtn">Sign in</button>
       <div class="auth-error" id="loginError"></div>
       <hr class="auth-divider">
       <div class="auth-switch">
@@ -4655,49 +4672,58 @@ function checkOverlapGuardrail(type, departsAt, arrivesAt, excludeId, onProceed)
         &nbsp;·&nbsp;
         <a onclick="showRegister()">Create account</a>
       </div>
+      </form>
     </div>
 
     <!-- REGISTER -->
     <div id="authRegister" style="display:none">
+      <form id="registerFormEl" onsubmit="doRegister(event);return false;" autocomplete="on">
       <div class="auth-title">Create account</div>
       <div class="auth-field"><label>Email</label>
-        <input type="email" id="regEmail" autocomplete="email" placeholder="you@example.com">
+        <input type="email" id="regEmail" name="email" autocomplete="username" placeholder="you@example.com">
       </div>
       <div class="auth-field"><label>Password</label>
-        <input type="password" id="regPassword" autocomplete="new-password" placeholder="Min 8 characters">
+        <input type="password" id="regPassword" name="new-password" autocomplete="new-password" placeholder="Min 8 characters">
       </div>
-      <button class="auth-btn" id="registerBtn" onclick="doRegister()">Create account</button>
+      <button class="auth-btn" type="submit" id="registerBtn">Create account</button>
       <div class="auth-error" id="registerError"></div>
       <div class="auth-success" id="registerSuccess"></div>
       <hr class="auth-divider">
       <div class="auth-switch">Already have an account? <a onclick="showLogin()">Sign in</a></div>
+      </form>
     </div>
 
     <!-- FORGOT PASSWORD -->
     <div id="authForgot" style="display:none">
+      <form id="forgotFormEl" onsubmit="doForgot(event);return false;" autocomplete="on">
       <div class="auth-title">Reset password</div>
       <div class="auth-field"><label>Email</label>
-        <input type="email" id="forgotEmail" autocomplete="email" placeholder="you@example.com">
+        <input type="email" id="forgotEmail" name="email" autocomplete="username" placeholder="you@example.com">
       </div>
-      <button class="auth-btn" id="forgotBtn" onclick="doForgot()">Send reset link</button>
+      <button class="auth-btn" type="submit" id="forgotBtn">Send reset link</button>
       <div class="auth-error" id="forgotError"></div>
       <div class="auth-success" id="forgotSuccess"></div>
       <hr class="auth-divider">
       <div class="auth-switch"><a onclick="showLogin()">← Back to sign in</a></div>
+      </form>
     </div>
 
     <!-- RESET PASSWORD (shown when ?token= in URL) -->
     <div id="authReset" style="display:none">
+      <form id="resetFormEl" onsubmit="doReset(event);return false;" autocomplete="on">
       <div class="auth-title">Set new password</div>
+      <div class="auth-success" id="resetForEmail" style="margin-bottom:10px"></div>
+      <input type="email" id="resetEmail" name="email" autocomplete="username" style="position:absolute;width:1px;height:1px;opacity:0;pointer-events:none" tabindex="-1" readonly>
       <div class="auth-field"><label>New password</label>
-        <input type="password" id="resetPassword" autocomplete="new-password" placeholder="Min 8 characters">
+        <input type="password" id="resetPassword" name="new-password" autocomplete="new-password" placeholder="Min 8 characters">
       </div>
       <div class="auth-field"><label>Confirm password</label>
-        <input type="password" id="resetPassword2" autocomplete="new-password" placeholder="Repeat password">
+        <input type="password" id="resetPassword2" name="new-password2" autocomplete="new-password" placeholder="Repeat password">
       </div>
-      <button class="auth-btn" id="resetBtn" onclick="doReset()">Set new password</button>
+      <button class="auth-btn" type="submit" id="resetBtn">Set new password</button>
       <div class="auth-error" id="resetError"></div>
       <div class="auth-success" id="resetSuccess"></div>
+      </form>
     </div>
   </div>
 </div>
