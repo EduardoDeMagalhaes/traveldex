@@ -4,32 +4,36 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <title>Traveldex</title>
+<link rel="icon" type="image/png" sizes="32x32" href="/img/favicon-32.png">
+<link rel="icon" type="image/png" sizes="16x16" href="/img/favicon-16.png">
+<link rel="apple-touch-icon" sizes="180x180" href="/img/apple-touch-icon.png">
+<meta name="theme-color" content="#0568c4">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display:ital@0;1&family=DM+Sans:opsz,wght@9..40,300;9..40,400;9..40,500&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
 <style>
 *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
 :root,[data-theme="light"]{
-  --ink:#1a1814;--ink2:#4a4540;--ink3:#8a847c;--ink4:#c4bdb4;
-  --paper:#f5f0e8;--paper2:#ede7da;--paper3:#e0d8cc;
-  --accent:#c4611a;--accent2:#e8834a;
-  --green:#2e7d4f;--blue:#1a4a7a;--red:#b03030;
+  --ink:#0a2540;--ink2:#3d5872;--ink3:#7a92a8;--ink4:#c7d9e8;
+  --paper:#f5fbff;--paper2:#e9f4fc;--paper3:#d8ecf9;
+  --accent:#0568c4;--accent2:#31cbbd;
+  --green:#2e7d4f;--blue:#0568c4;--red:#b03030;
   --serif:'DM Serif Display',Georgia,serif;
   --sans:'DM Sans',sans-serif;
   --mono:'DM Mono',monospace;
   --r:8px;
 }
 [data-theme="dark"]{
-  --ink:#f0ebe0;--ink2:#c8c0b4;--ink3:#8a847c;--ink4:#4a4540;
-  --paper:#1c1a16;--paper2:#23211d;--paper3:#2e2b25;
-  --accent:#e8834a;--accent2:#c4611a;
-  --green:#4caf78;--blue:#5b8fc7;--red:#e06060;
+  --ink:#e9f4fc;--ink2:#a9c4da;--ink3:#7a92a8;--ink4:#1c344a;
+  --paper:#06263f;--paper2:#0a2f4d;--paper3:#0f3a5c;
+  --accent:#54c7fe;--accent2:#31cbbd;
+  --green:#4caf78;--blue:#54c7fe;--red:#e06060;
 }
 @media(prefers-color-scheme:dark){
   :root:not([data-theme="light"]):not([data-theme="dark"]){
-    --ink:#f0ebe0;--ink2:#c8c0b4;--ink3:#8a847c;--ink4:#4a4540;
-    --paper:#1c1a16;--paper2:#23211d;--paper3:#2e2b25;
-    --accent:#e8834a;--accent2:#c4611a;
-    --green:#4caf78;--blue:#5b8fc7;--red:#e06060;
+    --ink:#e9f4fc;--ink2:#a9c4da;--ink3:#7a92a8;--ink4:#1c344a;
+    --paper:#06263f;--paper2:#0a2f4d;--paper3:#0f3a5c;
+    --accent:#54c7fe;--accent2:#31cbbd;
+    --green:#4caf78;--blue:#54c7fe;--red:#e06060;
   }
 }
 body{font-family:var(--sans);background:var(--paper);color:var(--ink);min-height:100vh;font-size:14px;line-height:1.6}
@@ -689,8 +693,8 @@ body{font-family:var(--sans);background:var(--paper);color:var(--ink);min-height
 .auth-card{width:100%;max-width:400px;background:var(--paper2);border:1px solid var(--paper3);
   border-radius:12px;padding:2rem 2rem 1.75rem;box-shadow:0 4px 24px rgba(0,0,0,.06)}
 .auth-logo{font-family:var(--serif);font-size:22px;letter-spacing:-.02em;
-  display:flex;align-items:center;gap:8px;margin-bottom:1.75rem;color:var(--ink)}
-.auth-logo-dot{width:7px;height:7px;border-radius:50%;background:var(--accent);flex-shrink:0}
+  display:flex;align-items:center;gap:9px;margin-bottom:1.75rem;color:var(--ink)}
+.auth-logo img{width:28px;height:28px;border-radius:7px;flex-shrink:0}
 .auth-title{font-size:15px;font-weight:600;color:var(--ink);margin-bottom:1.25rem}
 .auth-field{margin-bottom:1rem}
 .auth-field label{display:block;font-size:12px;font-weight:500;color:var(--ink2);
@@ -4652,7 +4656,7 @@ function checkOverlapGuardrail(type, departsAt, arrivesAt, excludeId, onProceed)
 <!-- ── AUTH SCREEN ─────────────────────────────────────────── -->
 <div class="auth-screen" id="authScreen" style="display:none">
   <div class="auth-card">
-    <div class="auth-logo"><div class="auth-logo-dot"></div>Traveldex</div>
+    <div class="auth-logo"><img src="/img/logo-192.png" alt="Traveldex">Traveldex</div>
 
     <!-- LOGIN -->
     <div id="authLogin">
