@@ -705,9 +705,39 @@ def reparse_email(body: ReparseRequest, bg: BackgroundTasks, db: Session = Depen
 
 
 @router.get("/review")
-def get_review_emails(db: Session = Depends(get_db)):
+def get_review_emails(db: Session = Depends(get_db), user: dict = Depends(get_current_user)):
+    """Emails that failed to parse, for the CURRENT user only.
+
+    This previously returned every user's failed-parse emails to any caller: there was
+    no user dependency and no filter, so one account could read another's message
+    subjects and bodies. An email counts as the caller's if it arrived from their own
+    address or was matched to one of their trips.
+    """
+    from sqlalchemy import or_
+
+    owned_trips = [row[0] for row in db.query(Trip.id).filter(Trip.user_id == user["id"]).all()]
+
+    # Ownership is derived, because raw_emails has no user_id column.
+    #
+    # Matching the user's own address alone is not enough: a booking forwarded into the
+    # system arrives FROM the airline (edelweiss@booking.com), not from the user. The
+    # addresses they registered and verified in user_source_emails are the ones that
+    # actually identify their mail, so those count too.
+    addresses = [user["email"]] + [
+        row[0] for row in db.execute(text(
+            "SELECT email FROM user_source_emails WHERE user_id = :uid AND status = 'verified'"
+        ), {"uid": user["id"]}).fetchall()
+    ]
+
+    ownership = [RawEmail.from_address.ilike(f"%{addr}%") for addr in addresses if addr]
+    # `in_([])` is valid but always false; only add the clause when there is something
+    # to match, so a user with no trips still sees their forwarded email.
+    if owned_trips:
+        ownership.append(RawEmail.trip_id.in_(owned_trips))
+
     return db.query(RawEmail).filter(
-        RawEmail.parse_status.in_(["failed", "needs_review", "no_segments"])
+        RawEmail.parse_status.in_(["failed", "needs_review", "no_segments"]),
+        or_(*ownership),
     ).order_by(RawEmail.received_at.desc()).limit(50).all()
 
 

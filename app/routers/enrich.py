@@ -860,13 +860,19 @@ def _build_fallback(from_st, to_st, reason, detail=None,
     dist_km = None
     if from_coord and to_coord:
         import math
-        lat1, lon1 = from_coord.get("x", 0), from_coord.get("y", 0)
-        lat2, lon2 = to_coord.get("x", 0), to_coord.get("y", 0)
-        # Haversine approx
-        dlat = math.radians(lat2 - lat1)
-        dlon = math.radians(lon2 - lon1)
-        a = math.sin(dlat/2)**2 + math.cos(math.radians(lat1))*math.cos(math.radians(lat2))*math.sin(dlon/2)**2
-        dist_km = round(6371 * 2 * math.atan2(math.sqrt(a), math.sqrt(1-a)), 1)
+        # `.get(k, 0)` only defaults when the key is ABSENT. The timetable API returns
+        # stations with an explicit null coordinate, so the default never applied and a
+        # None reached the arithmetic below, raising TypeError. Substituting 0 would
+        # avoid the crash but measure from the Gulf of Guinea (Zurich->Bern came out as
+        # 5270km), so an unknown coordinate now means no distance estimate at all.
+        lat1, lon1 = from_coord.get("x"), from_coord.get("y")
+        lat2, lon2 = to_coord.get("x"), to_coord.get("y")
+        if None not in (lat1, lon1, lat2, lon2):
+            # Haversine approx
+            dlat = math.radians(lat2 - lat1)
+            dlon = math.radians(lon2 - lon1)
+            a = math.sin(dlat/2)**2 + math.cos(math.radians(lat1))*math.cos(math.radians(lat2))*math.sin(dlon/2)**2
+            dist_km = round(6371 * 2 * math.atan2(math.sqrt(a), math.sqrt(1-a)), 1)
 
     suggestions = []
 
