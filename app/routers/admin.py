@@ -1,0 +1,141 @@
+"""
+admin.py — lightweight admin API for support/ops work.
+Everything here requires is_admin=1 on the logged-in user.
+"""
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy.orm import Session
+from sqlalchemy import text
+from datetime import datetime, timezone, timedelta
+
+from app.database import get_db
+from app.routers.deps import get_current_user
+
+router = APIRouter(prefix="/api/admin", tags=["admin"])
+
+
+def require_admin(user: dict = Depends(get_current_user)) -> dict:
+    if not user.get("is_admin"):
+        raise HTTPException(403, "Admin access required")
+    return user
+
+
+@router.get("/stats")
+async def stats(admin=Depends(require_admin), db: Session = Depends(get_db)):
+    def count(sql, params=None):
+        return db.execute(text(sql), params or {}).scalar()
+
+    since_24h = (datetime.now(timezone.utc) - timedelta(hours=24)).isoformat()
+    return {
+        "users_total":        count("SELECT COUNT(*) FROM users"),
+        "users_verified":     count("SELECT COUNT(*) FROM users WHERE is_verified=1"),
+        "users_disabled":     count("SELECT COUNT(*) FROM users WHERE is_disabled=1"),
+        "trips_total":        count("SELECT COUNT(*) FROM trips"),
+        "emails_total":       count("SELECT COUNT(*) FROM raw_emails"),
+        "emails_24h":         count("SELECT COUNT(*) FROM raw_emails WHERE received_at >= :s", {"s": since_24h}),
+        "emails_failed_24h":  count(
+            "SELECT COUNT(*) FROM raw_emails WHERE received_at >= :s AND parse_status NOT IN ('parsed','ok','success')",
+            {"s": since_24h}
+        ),
+    }
+
+
+@router.get("/users")
+async def list_users(q: str = "", admin=Depends(require_admin), db: Session = Depends(get_db)):
+    if q:
+        rows = db.execute(
+            text("""SELECT id, username, email, is_verified, is_admin, is_disabled,
+                            has_seen_welcome, created_at
+                     FROM users WHERE email LIKE :q OR username LIKE :q
+                     ORDER BY created_at DESC LIMIT 200"""),
+            {"q": f"%{q}%"}
+        ).mappings().all()
+    else:
+        rows = db.execute(
+            text("""SELECT id, username, email, is_verified, is_admin, is_disabled,
+                            has_seen_welcome, created_at
+                     FROM users ORDER BY created_at DESC LIMIT 200""")
+        ).mappings().all()
+    out = []
+    for r in rows:
+        d = dict(r)
+        trip_count = db.execute(text("SELECT COUNT(*) FROM trips WHERE user_id=:id"), {"id": d["id"]}).scalar()
+        d["trip_count"] = trip_count
+        out.append(d)
+    return out
+
+
+@router.post("/users/{user_id}/verify")
+async def verify_user(user_id: str, admin=Depends(require_admin), db: Session = Depends(get_db)):
+    r = db.execute(text("UPDATE users SET is_verified=1 WHERE id=:id"), {"id": user_id})
+    db.commit()
+    if r.rowcount == 0:
+        raise HTTPException(404, "User not found")
+    return {"ok": True}
+
+
+@router.post("/users/{user_id}/disable")
+async def disable_user(user_id: str, admin=Depends(require_admin), db: Session = Depends(get_db)):
+    r = db.execute(text("UPDATE users SET is_disabled=1 WHERE id=:id"), {"id": user_id})
+    db.commit()
+    if r.rowcount == 0:
+        raise HTTPException(404, "User not found")
+    return {"ok": True}
+
+
+@router.post("/users/{user_id}/enable")
+async def enable_user(user_id: str, admin=Depends(require_admin), db: Session = Depends(get_db)):
+    r = db.execute(text("UPDATE users SET is_disabled=0 WHERE id=:id"), {"id": user_id})
+    db.commit()
+    if r.rowcount == 0:
+        raise HTTPException(404, "User not found")
+    return {"ok": True}
+
+
+@router.delete("/users/{user_id}")
+async def delete_user(user_id: str, admin=Depends(require_admin), db: Session = Depends(get_db)):
+    if user_id == admin["id"]:
+        raise HTTPException(400, "Cannot delete your own account from here")
+    row = db.execute(text("SELECT id FROM users WHERE id=:id"), {"id": user_id}).fetchone()
+    if not row:
+        raise HTTPException(404, "User not found")
+    trip_ids = [r[0] for r in db.execute(text("SELECT id FROM trips WHERE user_id=:id"), {"id": user_id}).fetchall()]
+    for tid in trip_ids:
+        db.execute(text("DELETE FROM segments WHERE trip_id=:t"), {"t": tid})
+        db.execute(text("DELETE FROM raw_emails WHERE trip_id=:t"), {"t": tid})
+    db.execute(text("DELETE FROM trips WHERE user_id=:id"), {"id": user_id})
+    db.execute(text("DELETE FROM email_tokens WHERE user_id=:id"), {"id": user_id})
+    db.execute(text("DELETE FROM users WHERE id=:id"), {"id": user_id})
+    db.commit()
+    return {"ok": True}
+
+
+@router.post("/users/{user_id}/reset-link")
+async def create_reset_link(user_id: str, admin=Depends(require_admin), db: Session = Depends(get_db)):
+    """Generate a password-reset link for a user without sending an email —
+    useful when a beta tester is stuck and support needs to hand them a link directly."""
+    from app.routers.auth import create_token
+    row = db.execute(text("SELECT email FROM users WHERE id=:id"), {"id": user_id}).mappings().fetchone()
+    if not row:
+        raise HTTPException(404, "User not found")
+    db.execute(
+        text("UPDATE email_tokens SET used_at=:now WHERE user_id=:uid AND type='reset' AND used_at IS NULL"),
+        {"now": datetime.now(timezone.utc).isoformat(), "uid": user_id}
+    )
+    db.commit()
+    token = create_token(db, user_id, "reset")
+    expires = (datetime.now(timezone.utc) + timedelta(hours=1)).isoformat()
+    db.execute(text("UPDATE email_tokens SET expires_at=:exp WHERE token=:tok"), {"exp": expires, "tok": token})
+    db.commit()
+    return {"email": row["email"], "url": f"https://traveldex.ch/?token={token}"}
+
+
+@router.get("/raw-emails")
+async def raw_emails(failed_only: bool = False, admin=Depends(require_admin), db: Session = Depends(get_db)):
+    sql = """SELECT id, trip_id, message_id, from_address, subject, has_pdf,
+                     parse_status, received_at
+              FROM raw_emails"""
+    if failed_only:
+        sql += " WHERE parse_status NOT IN ('parsed','ok','success')"
+    sql += " ORDER BY received_at DESC LIMIT 100"
+    rows = db.execute(text(sql)).mappings().all()
+    return [dict(r) for r in rows]

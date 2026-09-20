@@ -9,6 +9,7 @@ from app.routers import parse_dialog, parse_assist, parse_planner, parse_connect
 from app.routers import source_emails
 from app.routers import feedback
 from app.routers import custom_types
+from app.routers import admin
 
 Base.metadata.create_all(bind=engine)
 
@@ -112,6 +113,7 @@ app.include_router(calendar.router)
 app.include_router(source_emails.router)
 app.include_router(feedback.router)
 app.include_router(custom_types.router)
+app.include_router(admin.router)
 
 @app.get("/health")
 def health():
@@ -171,6 +173,10 @@ async def cookies_route():
 @app.get("/imprint", include_in_schema=False)
 async def imprint_route():
     return FileResponse(os.path.join(static_dir, "imprint.html"))
+
+@app.get("/admin", include_in_schema=False)
+async def admin_route():
+    return FileResponse(os.path.join(static_dir, "admin.html"))
 
 # Add middleware to prevent HTML caching
 @app.middleware("http")

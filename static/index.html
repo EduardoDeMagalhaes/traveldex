@@ -1183,7 +1183,12 @@ async function boot() {
   // Check auth
   try {
     const r = await fetch(`${API}/api/auth/me`, {credentials:'include'});
-    if (!r.ok) { showAuthScreen(); return; }
+    if (!r.ok) {
+      showAuthScreen();
+      if (window.location.pathname === '/register') showRegister();
+      else if (window.location.pathname === '/login') showLogin();
+      return;
+    }
     currentUser = await r.json();
   } catch(e) { showAuthScreen(); return; }
 
