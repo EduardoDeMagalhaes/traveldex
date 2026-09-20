@@ -1,23 +1,23 @@
-# Waypoint — Project Backlog & Context
+# Traveldex — Project Backlog & Context
 
 ## Development workflow
-- **All new features go to test first** (`test.waypoint.emdm.ch`, port 8001, service: `waypoint-test`)
-- Eduardo tests and approves → then promote to live (`waypoint.emdm.ch`, port 8000, service: `waypoint`)
+- **All new features go to test first** (`test.traveldex.emdm.ch`, port 8001, service: `traveldex-test`)
+- Eduardo tests and approves → then promote to live (`traveldex.emdm.ch`, port 8000, service: `traveldex`)
 - Never implement new features directly on live
 - This rule applies to all emdm.ch projects
 
 ## Quick context for new sessions
 - **Server**: Hetzner CX22, `178.104.227.162`, Ubuntu 24.04, user `eduardo`
-- **App**: `/home/eduardo/waypoint/` — FastAPI + SQLite + OpenAI GPT-4o
-- **Frontend**: `/home/eduardo/waypoint/static/index.html` — vanilla JS, single file
-- **Service**: `sudo systemctl restart waypoint` — runs on `localhost:8000`
+- **App**: `/home/eduardo/traveldex/` — FastAPI + SQLite + OpenAI GPT-4o
+- **Frontend**: `/home/eduardo/traveldex/static/index.html` — vanilla JS, single file
+- **Service**: `sudo systemctl restart traveldex` — runs on `localhost:8000`
 - **Domain**: `emdm.ch` via Nginx reverse proxy
 - **Keys**: `.env` file has `OPENAI_API_KEY`, `AVIATIONSTACK_KEY`, `SECRET_TOKEN`, `ADMIN_EMAIL`
 - **Stack**: Python venv at `venv/`, logs at `logs/dialog.log`
 
 ## Architecture notes
 - Segments auto-enriched after every save (trains via transport.opendata.ch, flights via AviationStack/AeroDataBox)
-- Email ingest: forward to `waypoint@emdm.ch` → parsed by GPT-4o → segments created
+- Email ingest: forward to `traveldex@emdm.ch` → parsed by GPT-4o → segments created
 - Connection search routing: Swiss/cross-border → transport.opendata.ch | German → DB Vendo (Docker, port 3000) | Austrian/Italian → v6.oebb.transport.rest
 - Auth: session cookies + bcrypt
 - Frontend: vanilla JS, single `static/index.html`
@@ -113,7 +113,7 @@ Next free: **ERR16**
 
 ### 13. Avatar system ✅ DONE (2026-05-29)
 - 8 default SVG avatars: train, plane, bag, passport, compass, camera, bell, globe
-  warm terracotta/beige palette, at `/home/eduardo/waypoint/static/avatars/defaults/`
+  warm terracotta/beige palette, at `/home/eduardo/traveldex/static/avatars/defaults/`
 - Random default assigned once at registration
 - `POST /api/auth/avatar` — upload custom photo (Pillow 128×128 crop+resize)
 - `POST /api/auth/avatar/pick` — switch to any default by name

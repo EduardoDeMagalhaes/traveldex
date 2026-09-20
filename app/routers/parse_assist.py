@@ -50,7 +50,7 @@ The user wants to update one or more fields. Respond with a JSON object:
 {{
   "message": "short confirmation e.g. Done! Set seat to 12A.",
   "updates": {{
-    "origin": null, "destination": null, "carrier": null,
+    "origin": null, "destination": null, "address": null, "carrier": null,
     "airline": null, "flight_number": null, "flight_iata": null,
     "departs_date": null, "departs_time": null,
     "arrives_date": null, "arrives_time": null,

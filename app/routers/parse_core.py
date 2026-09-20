@@ -26,8 +26,9 @@ def _verify_trip_ownership(trip_id: str, user: dict, db):
 
 
 SYSTEM_ONESHOT = """Extract travel data from natural language. Return ONLY JSON:
-{"type":"flight|hotel|train|car|activity|other",
+{"type":"flight|hotel|train|car|activity|event|meeting|appointment|other",
 "origin":"city or airport code","destination":"city or airport code",
+"address":"street address of the location (hotel, restaurant, airport, venue, clinic, etc.) — look this up from your knowledge when possible",
 "carrier":"airline name and flight number e.g. Swiss LX392",
 "flight_iata":"IATA flight code only e.g. LX392 or null if not a flight",
 "departs_at":"YYYY-MM-DDTHH:MM:00",
@@ -45,10 +46,23 @@ You receive the trip details and a list of ALREADY LOGGED segments. Use them to:
 - Infer missing details from context (e.g. if the user just landed in Sao Paulo, timezone is America/Sao_Paulo).
 - Never ask about flights, hotels or transfers that are already logged.
 
-SEGMENT TYPES: flight, hotel, train, car, taxi, activity, other
+SEGMENT TYPES: flight, hotel, train, car, taxi, activity, event, meeting, appointment, other
 - taxi: pickup address, dropoff address, carrier=driver/company name, departs_at, meta.phone, meta.driver, meta.notes
 - car: rental pickup/dropoff, carrier=rental company
 - Use "taxi" for pre-booked rides, airport transfers, private drivers.
+- Use "event" for non-transport happenings with no fixed transport component (visits, celebrations, tributes, ceremonies, family gatherings).
+ADDRESS FIELD: Always try to populate the "address" field with the street address of the location. Use your knowledge to look up addresses for known places (airports, hotels, restaurants, hospitals, venues, landmarks). For flights: use the departure airport address. For hotels: the hotel street address. For events/meetings/appointments: the venue address. If you cannot determine the address, leave it null — never fabricate one.
+- Use "meeting" for work/business/social meetings.
+- Use "appointment" for medical, professional, or personal appointments (doctor, dentist, official errands).
+- Only fall back to "other" if none of the above fit.
+- If the user's account has custom segment types listed below (CUSTOM SEGMENT TYPES), prefer one of those keys over "other" when it clearly matches what the user described — use the exact key given, not the label.
+
+MULTIPLE SEGMENTS IN ONE MESSAGE — CRITICAL, NEVER SILENTLY DROP:
+- A single message often describes more than one distinct segment (e.g. two appointments at different times/places on the same day, an outbound + return flight, several stops).
+- Never merge two distinct times/places into a single draft, and never silently discard any of them.
+- Extract the FIRST chronological one as the normal "draft".
+- List every OTHER distinct segment you noticed (that is not yet logged) as short plain-language descriptions in "more_segments" — one string per segment, written so it could itself be sent back to you as a follow-up message and understood on its own (include date, time, place, and any name/reference mentioned). Example: "20/07/26 15:00 at Hospital do Coração, same tribute for papai".
+- If there is only one segment, "more_segments" must be an empty list.
 
 REASON BEFORE ASKING:
 - NEVER guess a flight number silently. If the user hasn't given one, offer concrete options.
@@ -84,8 +98,9 @@ Return ONLY JSON:
 {
   "status": "question" or "ready",
   "question": "...",
-  "draft": {"type":"...","origin":null,"destination":null,"carrier":null,"flight_iata":null,"departs_at":null,"departs_tz":null,"arrives_at":null,"arrives_tz":null,"confirmation_ref":null,"confirmed":false,"meta":{"notes":"","nights":null,"phone":null,"driver":null}},
-  "return_draft": {"type":"flight","origin":null,"destination":null,"carrier":null,"flight_iata":null,"departs_at":null,"departs_tz":null,"arrives_at":null,"arrives_tz":null,"confirmed":false,"meta":{"notes":""}},
+  "draft": {"type":"...","origin":null,"destination":null,"address":null,"carrier":null,"flight_iata":null,"departs_at":null,"departs_tz":null,"arrives_at":null,"arrives_tz":null,"confirmation_ref":null,"confirmed":false,"meta":{"notes":"","nights":null,"phone":null,"driver":null}},
+  "return_draft": {"type":"flight","origin":null,"destination":null,"address":null,"carrier":null,"flight_iata":null,"departs_at":null,"departs_tz":null,"arrives_at":null,"arrives_tz":null,"confirmed":false,"meta":{"notes":""}},
+  "more_segments": [],
   "missing": []
 }
 Use 2026 if no year. Infer IANA timezone from city/airport."""
@@ -124,7 +139,7 @@ async def aviationstack_lookup(flight_iata: str, flight_date: str):
 
     if resp.status_code == 403:
         return None, (
-            "Waypoint uses the AviationStack free tier, which only supports live flight lookups "
+            "Traveldex uses the AviationStack free tier, which only supports live flight lookups "
             "— date filtering is a paid feature. Flight times are estimated from what you typed."
         )
     if resp.status_code != 200:
@@ -133,7 +148,7 @@ async def aviationstack_lookup(flight_iata: str, flight_date: str):
     data = resp.json().get("data", [])
     if not data:
         return None, (
-            "No live data found for this flight right now. Waypoint uses the AviationStack free tier, "
+            "No live data found for this flight right now. Traveldex uses the AviationStack free tier, "
             "which only covers currently active flights — future or past flights don't appear. "
             "Flight times are estimated from what you typed."
         )

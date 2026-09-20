@@ -15,7 +15,7 @@ jobs:
           username: eduardo
           key: ${{ secrets.DEPLOY_SSH_KEY }}
           script: |
-            cd /home/eduardo/waypoint
+            cd /home/eduardo/traveldex
             git pull origin main
-            sudo systemctl restart waypoint
+            sudo systemctl restart traveldex
             echo "Deployed at $(date)"

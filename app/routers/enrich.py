@@ -14,7 +14,7 @@ import urllib.parse
 from datetime import datetime, timezone
 
 router = APIRouter(tags=["enrich"])
-log = logging.getLogger("waypoint.enrich")
+log = logging.getLogger("traveldex.enrich")
 
 SBB_API = "https://transport.opendata.ch/v1"
 
@@ -159,7 +159,7 @@ async def _enrich_train(seg: Segment) -> dict:
 
 OSM_NOMINATIM = "https://nominatim.openstreetmap.org/search"
 OSM_OVERPASS  = "https://overpass-api.de/api/interpreter"
-OSM_HEADERS   = {"User-Agent": "waypoint-travel-app/1.0 (ed@emdm.ch)"}
+OSM_HEADERS   = {"User-Agent": "traveldex-travel-app/1.0 (ed@emdm.ch)"}
 
 
 async def _nominatim_by_address(address: str, hotel_name: str) -> dict | None:
@@ -536,7 +536,7 @@ async def _enrich_flight(seg: Segment) -> dict:
                     }
         except Exception as _e:
             import logging as _log
-            _log.getLogger("waypoint").warning(f"AeroDataBox error for {flight_iata}/{dep_date}: {_e}")
+            _log.getLogger("traveldex").warning(f"AeroDataBox error for {flight_iata}/{dep_date}: {_e}")
 
     # ── AviationStack fallback (live/today only) ──────────────────────────────
     as_key = _os.getenv("AVIATIONSTACK_KEY")
@@ -576,10 +576,44 @@ async def _enrich_flight(seg: Segment) -> dict:
         }
     except Exception as _e:
         import logging as _log
-        _log.getLogger("waypoint").warning(f"AviationStack error for {flight_iata}: {_e}")
+        _log.getLogger("traveldex").warning(f"AviationStack error for {flight_iata}: {_e}")
         return {**base, "enrich_status": "error", "flight_iata": flight_iata,
                 "enrich_error": str(_e)}
 
+
+async def _enrich_generic_location(seg: Segment) -> dict:
+    """
+    For non-transport, non-hotel segments (event/meeting/appointment/activity/other
+    and any user-defined custom type): resolve the free-text location (origin) into
+    a proper address via OpenStreetMap/Nominatim, so the segment can show more than
+    just the name the user typed.
+    """
+    location = (seg.origin or "").strip()
+    if not location:
+        return {"enrich_status": "skipped", "enrich_reason": "no location given"}
+
+    params = {"q": location, "format": "jsonv2", "limit": 1, "addressdetails": 1}
+    try:
+        async with httpx.AsyncClient(timeout=10, headers=OSM_HEADERS) as client:
+            r = await client.get(OSM_NOMINATIM, params=params)
+            r.raise_for_status()
+            results = r.json()
+    except Exception as e:
+        log.warning("Nominatim error for %s: %s", location, e)
+        return {"enrich_status": "api_error", "enrich_reason": str(e)}
+
+    if not results:
+        return {"enrich_status": "no_match", "enrich_reason": f"Nominatim found nothing for: {location}"}
+
+    best = results[0]
+    return {
+        "enrich_status": "ok",
+        "enrich_source": "openstreetmap",
+        "enrich_at":     datetime.utcnow().isoformat(),
+        "address":       best.get("display_name"),
+        "lat":           best.get("lat"),
+        "lon":           best.get("lon"),
+    }
 
 async def _enrich_segment(seg: Segment) -> dict:
     if seg.type == "train":
@@ -588,7 +622,10 @@ async def _enrich_segment(seg: Segment) -> dict:
         return await _enrich_hotel(seg)
     if seg.type == "flight":
         return await _enrich_flight(seg)
-    return {"enrich_status": "skipped", "enrich_reason": f"type '{seg.type}' not supported yet"}
+    if seg.type in ("taxi", "car"):
+        return {"enrich_status": "skipped", "enrich_reason": f"type '{seg.type}' not supported yet"}
+    # event, meeting, appointment, activity, other, and any user-defined custom type
+    return await _enrich_generic_location(seg)
 
 
 # ── routes ─────────────────────────────────────────────────────────────────────
@@ -724,7 +761,7 @@ async def search_connections(
     # First resolve station names to IDs (handles German stations too)
     async def resolve(name):
         try:
-            async with httpx.AsyncClient(timeout=6, headers={"User-Agent": "waypoint/1.0"}) as c:
+            async with httpx.AsyncClient(timeout=6, headers={"User-Agent": "traveldex/1.0"}) as c:
                 r = await c.get(f"{TRANSPORT_API}/locations",
                                 params={"query": name, "type": "station"})
                 stations = r.json().get("stations", [])
@@ -775,7 +812,7 @@ async def search_connections(
         params["datetime"] = datetime_str
 
     try:
-        async with httpx.AsyncClient(timeout=10, headers={"User-Agent": "waypoint/1.0"}) as c:
+        async with httpx.AsyncClient(timeout=10, headers={"User-Agent": "traveldex/1.0"}) as c:
             r = await c.get(f"{TRANSPORT_API}/connections", params=params)
             r.raise_for_status()
             data = r.json()
@@ -909,7 +946,7 @@ async def _search_oebb(
     Covers Austria + cross-border routes into Germany and Italy.
     Returns same shape as _search_db_vendo / transport.opendata.ch results.
     """
-    headers = {"User-Agent": "waypoint/1.0 trip.helper@emdm.ch", "Accept": "application/json"}
+    headers = {"User-Agent": "traveldex/1.0 trip.helper@emdm.ch", "Accept": "application/json"}
 
     async def resolve_oebb(name: str) -> dict | None:
         try:
@@ -1072,7 +1109,7 @@ async def _search_db_vendo(
     Returns a list of connection dicts (same shape as transport.opendata.ch results)
     or an empty list on any error.
     """
-    headers = {"User-Agent": "waypoint/1.0", "Accept": "application/json"}
+    headers = {"User-Agent": "traveldex/1.0", "Accept": "application/json"}
 
     async def resolve_db(name: str) -> dict | None:
         try:

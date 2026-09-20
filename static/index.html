@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>Waypoint</title>
+<title>Traveldex</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display:ital@0;1&family=DM+Sans:opsz,wght@9..40,300;9..40,400;9..40,500&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
 <style>
@@ -154,8 +154,7 @@ body{font-family:var(--sans);background:var(--paper);color:var(--ink);min-height
   .modal-title{font-size:18px;margin-bottom:14px}
 
   /* ── Type picker: 3 cols on mobile ── */
-  .type-picker{grid-template-columns:repeat(3,1fr)}
-  .type-btn{padding:10px 4px}
+  .type-btn{flex-basis:30%;padding:10px 4px}
   .type-btn-icon{font-size:20px}
 
   /* ── Form grid: single column ── */
@@ -565,8 +564,8 @@ body{font-family:var(--sans);background:var(--paper);color:var(--ink);min-height
   outline:none;transition:border-color .15s}
 .form-input:focus{border-color:var(--ink4);background:var(--paper)}
 .form-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-.type-picker{display:grid;grid-template-columns:repeat(6,1fr);gap:5px}
-.type-btn{display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px 3px;
+.type-picker{display:flex;flex-wrap:wrap;gap:5px}
+.type-btn{flex:1 1 58px;display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px 3px;
   border:1px solid var(--paper3);border-radius:8px;cursor:pointer;background:var(--paper);
   transition:all .15s;font-family:var(--sans)}
 .type-btn:hover{border-color:var(--ink4);background:var(--paper2)}
@@ -739,7 +738,7 @@ body{font-family:var(--sans);background:var(--paper);color:var(--ink);min-height
   <div style="display:flex;align-items:center;gap:10px">
     <button class="btn btn-ghost btn-sm" id="mobMenuBtn" onclick="toggleSidebar()"
       style="display:none;font-size:18px;padding:2px 8px">☰</button>
-    <div class="logo" onclick="openHomeView()" style="cursor:pointer" title="Home"><div class="logo-dot"></div>Waypoint</div>
+    <div class="logo" onclick="openHomeView()" style="cursor:pointer" title="Home"><div class="logo-dot"></div>Traveldex</div>
   </div>
   <div class="hdr-right" id="hdrUser">
     <div id="hdrAvatar" class="avatar" style="display:none" onclick="openProfile()" title="Profile"></div>
@@ -847,14 +846,25 @@ body{font-family:var(--sans);background:var(--paper);color:var(--ink);min-height
   <div id="segFormFields">
   <div class="form-row">
     <label class="form-label">Type</label>
-    <div class="type-picker" style="grid-template-columns:repeat(7,1fr)">
+    <div class="type-picker" id="typePicker">
       <button class="type-btn sel" onclick="pickType(this,'flight')"><span class="type-btn-icon">✈</span><span class="type-btn-lbl">Flight</span></button>
       <button class="type-btn" onclick="pickType(this,'hotel')"><span class="type-btn-icon">🏨</span><span class="type-btn-lbl">Hotel</span></button>
       <button class="type-btn" onclick="pickType(this,'train')"><span class="type-btn-icon">🚂</span><span class="type-btn-lbl">Train</span></button>
       <button class="type-btn" onclick="pickType(this,'taxi')"><span class="type-btn-icon">🚕</span><span class="type-btn-lbl">Taxi</span></button>
       <button class="type-btn" onclick="pickType(this,'car')"><span class="type-btn-icon">🚗</span><span class="type-btn-lbl">Car</span></button>
       <button class="type-btn" onclick="pickType(this,'activity')"><span class="type-btn-icon">🎯</span><span class="type-btn-lbl">Activity</span></button>
+      <button class="type-btn" onclick="pickType(this,'event')"><span class="type-btn-icon">📅</span><span class="type-btn-lbl">Event</span></button>
+      <button class="type-btn" onclick="pickType(this,'meeting')"><span class="type-btn-icon">🤝</span><span class="type-btn-lbl">Meeting</span></button>
+      <button class="type-btn" onclick="pickType(this,'appointment')"><span class="type-btn-icon">🩺</span><span class="type-btn-lbl">Appt.</span></button>
       <button class="type-btn" onclick="pickType(this,'other')"><span class="type-btn-icon">📌</span><span class="type-btn-lbl">Other</span></button>
+      <span id="customTypeBtns"></span>
+      <button class="type-btn" id="addTypeBtn" type="button" onclick="toggleAddTypeForm()"><span class="type-btn-icon">➕</span><span class="type-btn-lbl">Add type</span></button>
+    </div>
+    <div id="addTypeForm" style="display:none;margin-top:8px;gap:6px;align-items:center">
+      <input class="form-input" id="newTypeIcon" maxlength="4" placeholder="📌" style="width:48px;text-align:center;flex:0 0 auto">
+      <input class="form-input" id="newTypeLabel" maxlength="40" placeholder="New type name, e.g. Memorial visit" style="flex:1 1 auto">
+      <button class="btn btn-accent btn-sm" type="button" onclick="saveNewType()">Save</button>
+      <button class="btn btn-ghost btn-sm" type="button" onclick="toggleAddTypeForm(false)">✕</button>
     </div>
   </div>
   <div class="form-grid">
@@ -866,6 +876,10 @@ body{font-family:var(--sans);background:var(--paper);color:var(--ink);min-height
       <label class="form-label" id="lblTo">To</label>
       <input class="form-input" id="fTo" placeholder="e.g. HRG or Hurghada">
     </div>
+  </div>
+  <div class="form-row" id="addressRow">
+    <label class="form-label">Address</label>
+    <input class="form-input" id="fAddress" placeholder="Street address">
   </div>
   <div class="form-row" id="carrierRow">
     <label class="form-label" id="lblCarrier">Carrier / Name</label>
@@ -916,10 +930,6 @@ body{font-family:var(--sans);background:var(--paper);color:var(--ink);min-height
     <input class="form-input" id="fNotes" placeholder="Seat 12A, terminal 2…">
   </div>
   <div id="hotelFields" style="display:none">
-    <div class="form-row">
-      <label class="form-label">Address</label>
-      <input class="form-input" id="fHotelAddress" placeholder="Rua Bandeira Paulista, 555, Sao Paulo">
-    </div>
     <div class="form-grid">
       <div class="form-row">
         <label class="form-label">Phone</label>
@@ -1063,7 +1073,7 @@ body{font-family:var(--sans);background:var(--paper);color:var(--ink);min-height
       <div class="cal-hint" style="margin-top:4px;padding-top:14px;border-top:1px solid var(--paper3)">
         <strong>How to subscribe:</strong> Click <em>Open</em> to add directly in Apple Calendar or Outlook.
         In Google Calendar: Other calendars → + → From URL → paste the link.
-        Waypoint will refresh the feed every hour.
+        Traveldex will refresh the feed every hour.
       </div>
     </div>
     <div class="modal-footer">
@@ -1074,8 +1084,8 @@ body{font-family:var(--sans);background:var(--paper);color:var(--ink);min-height
 
 <div class="overlay" id="guardrailOverlay">
 <div class="modal" style="max-width:400px">
-  <div class="modal-title">⚠ Date outside trip range</div>
-  <p id="guardrailMsg" style="font-size:13px;color:var(--text-secondary);margin:0 0 16px"></p>
+  <div class="modal-title" id="guardrailTitle">⚠ Date outside trip range</div>
+  <p id="guardrailMsg" style="font-size:13px;color:var(--text-secondary);margin:0 0 16px;white-space:pre-line"></p>
   <div id="guardrailActions" style="display:flex;flex-direction:column;gap:8px"></div>
   <div class="modal-footer" style="margin-top:16px">
     <button class="btn btn-ghost" onclick="closeGuardrail()">Cancel</button>
@@ -1166,6 +1176,7 @@ async function boot() {
   renderUserPill();
   if (window.innerWidth <= 700) document.getElementById('mobMenuBtn').style.display = 'inline-flex';
   if (window.innerWidth <= 700) document.getElementById('mobFab').style.display = 'flex';
+  await loadCustomTypes();
   await loadTrips();
   await loadOrphans();
   await loadUsageWidget();
@@ -1431,7 +1442,7 @@ function renderProfilePage(container) {
         <div class="profile-section-title">Source emails</div>
         <p style="font-size:13px;color:var(--ink3);margin:0 0 16px;line-height:1.6;">
           Forward booking confirmations from any of these addresses to
-          <strong style="color:var(--ink2)">waypoint@emdm.ch</strong> and they'll
+          <strong style="color:var(--ink2)">traveldex@emdm.ch</strong> and they'll
           be routed to your account automatically.
         </p>
         <div id="sourceEmailList" class="source-email-list">
@@ -2368,7 +2379,7 @@ function renderHome(container) {
     <div class="home-email-tip">
       <span>📬</span>
       <span>Forward booking emails to</span>
-      <span class="home-email-addr" title="Click to copy" onclick="copyEmailAddr(this)">waypoint@emdm.ch</span>
+      <span class="home-email-addr" title="Click to copy" onclick="copyEmailAddr(this)">traveldex@emdm.ch</span>
       <span style="margin-left:auto;font-size:11px;color:var(--ink4)">and they'll appear in Inbox</span>
     </div>
 
@@ -2392,7 +2403,7 @@ function homeSubtitle(upcoming, past) {
   return `${past.length} past trip${past.length===1?'':'s'}`;
 }
 function copyEmailAddr(el) {
-  navigator.clipboard.writeText('waypoint@emdm.ch').then(() => {
+  navigator.clipboard.writeText('traveldex@emdm.ch').then(() => {
     const orig = el.textContent;
     el.textContent = 'Copied!';
     setTimeout(() => el.textContent = orig, 1500);
@@ -2544,8 +2555,8 @@ function appendStuckCard(message) {
   card.innerHTML = `
     <p>${msg}</p>
     <div class="stuck-actions">
-      <a class="stuck-btn primary" href="mailto:waypoint@emdm.ch?subject=Bug+report&body=What+I+tried+to+do:%0A%0AWhat+happened:%0A%0ABrowser:" target="_blank">🐛 Report a bug</a>
-      <a class="stuck-btn" href="mailto:waypoint@emdm.ch?subject=Feature+request&body=What+I'd+like+Waypoint+to+do:" target="_blank">✦ Request a feature</a>
+      <a class="stuck-btn primary" href="mailto:traveldex@emdm.ch?subject=Bug+report&body=What+I+tried+to+do:%0A%0AWhat+happened:%0A%0ABrowser:" target="_blank">🐛 Report a bug</a>
+      <a class="stuck-btn" href="mailto:traveldex@emdm.ch?subject=Feature+request&body=What+I'd+like+Traveldex+to+do:" target="_blank">✦ Request a feature</a>
       <button class="stuck-btn" onclick="cancelDialog()">Start over</button>
     </div>`;
   thread.appendChild(card);
@@ -2687,7 +2698,74 @@ function renderMeta() {
 }
 
 // ── TIMELINE ─────────────────────────────────────────────────
-const TYPE_ICON = {flight:'✈',hotel:'🏨',train:'🚂',taxi:'🚕',car:'🚗',activity:'🎯',other:'📌'};
+const TYPE_CONFIG = {
+  flight:      {icon:'✈',  label:'Flight',      category:'transport', blocking:true,  from:'ZRH or Zurich',    to:'HRG or Hurghada',   carrier:'Swiss LX 392',              fromLbl:'From',     toLbl:'To',               carrierLbl:'Flight'},
+  hotel:       {icon:'🏨', label:'Hotel',        category:'stay',      blocking:false, from:'City or address',  to:'',                  carrier:'Hotel name',                fromLbl:'Location', toLbl:'Check-out date',   carrierLbl:'Property'},
+  train:       {icon:'🚂', label:'Train',        category:'transport', blocking:true,  from:'Bern Hbf',         to:'Zürich HB',         carrier:'SBB IC 1',                  fromLbl:'From',     toLbl:'To',               carrierLbl:'Train'},
+  taxi:        {icon:'🚕', label:'Taxi',         category:'transport', blocking:true,  from:'Pickup address',   to:'Dropoff address',   carrier:'Driver or company name',    fromLbl:'Pickup',   toLbl:'Dropoff',          carrierLbl:'Driver / Company'},
+  car:         {icon:'🚗', label:'Car',          category:'transport', blocking:false, from:'Pick-up',          to:'Drop-off',          carrier:'Hertz / Avis…',             fromLbl:'Pick-up',  toLbl:'Drop-off',         carrierLbl:'Provider'},
+  activity:    {icon:'🎯', label:'Activity',     category:'generic',   blocking:true,  from:'Location',         to:'',                  carrier:'Operator',                  fromLbl:'Location', toLbl:'',                 carrierLbl:'Activity name'},
+  event:       {icon:'📅', label:'Event',        category:'generic',   blocking:true,  from:'Location',         to:'',                  carrier:'e.g. host, organizer',      fromLbl:'Location', toLbl:'',                 carrierLbl:'With / Reference'},
+  meeting:     {icon:'🤝', label:'Meeting',      category:'generic',   blocking:true,  from:'Location',         to:'',                  carrier:'e.g. attendees, company',   fromLbl:'Location', toLbl:'',                 carrierLbl:'With'},
+  appointment: {icon:'🩺', label:'Appointment',  category:'generic',   blocking:true,  from:'Location',         to:'',                  carrier:'e.g. doctor, clinic',       fromLbl:'Location', toLbl:'',                 carrierLbl:'With'},
+  other:       {icon:'📌', label:'Other',        category:'generic',   blocking:true,  from:'',                 to:'',                  carrier:'',                          fromLbl:'Location', toLbl:'',                 carrierLbl:'Name'},
+};
+let customTypes = []; // [{id,key,label,icon}] — user's saved custom segment types, loaded from API
+
+async function loadCustomTypes() {
+  try {
+    const r = await fetch(`${API}/api/user/segment-types`, {credentials:'include'});
+    if (r.ok) customTypes = await r.json();
+  } catch(e) { console.error('[customTypes]', e); }
+  renderCustomTypeButtons();
+}
+
+function renderCustomTypeButtons() {
+  const el = document.getElementById('customTypeBtns');
+  if (!el) return;
+  el.innerHTML = customTypes.map(ct =>
+    `<button class="type-btn" onclick="pickType(this,'${ct.key}')"><span class="type-btn-icon">${ct.icon}</span><span class="type-btn-lbl">${ct.label}</span></button>`
+  ).join('');
+}
+
+function toggleAddTypeForm(show) {
+  const form = document.getElementById('addTypeForm');
+  const on = show === undefined ? form.style.display === 'none' : show;
+  form.style.display = on ? 'flex' : 'none';
+  if (on) { document.getElementById('newTypeLabel').value = ''; document.getElementById('newTypeIcon').value = ''; }
+}
+
+async function saveNewType() {
+  const label = document.getElementById('newTypeLabel').value.trim();
+  const icon  = document.getElementById('newTypeIcon').value.trim() || '📌';
+  if (!label) { toast('Give the new type a name'); return; }
+  try {
+    const r = await fetch(`${API}/api/user/segment-types`, {
+      method:'POST', credentials:'include', headers: H,
+      body: JSON.stringify({label, icon}),
+    });
+    if (!r.ok) throw new Error(await r.text());
+    const ct = await r.json();
+    if (!customTypes.find(c => c.id === ct.id)) customTypes.push(ct);
+    renderCustomTypeButtons();
+    toggleAddTypeForm(false);
+    const btn = [...document.querySelectorAll('.type-btn')].find(b => b.getAttribute('onclick') === `pickType(this,'${ct.key}')`);
+    if (btn) pickType(btn, ct.key);
+    toast('Type added ✓');
+  } catch(e) {
+    toast('Could not add type — check console');
+    console.error('[saveNewType]', e);
+  }
+}
+
+function typeCfg(type) {
+  if (TYPE_CONFIG[type]) return TYPE_CONFIG[type];
+  const ct = customTypes.find(c => c.key === type);
+  if (ct) return {icon: ct.icon, label: ct.label, category:'generic', blocking:true, from:'Location', to:'', carrier:'', fromLbl:'Location', toLbl:'', carrierLbl:'With / Reference'};
+  return TYPE_CONFIG.other;
+}
+function typeIcon(type) { return typeCfg(type).icon; }
+const TYPE_ICON = new Proxy({}, {get: (_, type) => typeIcon(type)});
 const BADGE     = {ok:'badge-pending',needs_review:'badge-review',failed:'badge-review',pending:'badge-pending'};
 const BADGE_LBL = {ok:'Unconfirmed',needs_review:'Needs review',failed:'Failed',pending:'Pending'};
 
@@ -2757,7 +2835,7 @@ function renderTimeline() {
         const coStr   = coDate ? `${fmtShort(coDate)}${coTime}` : '—';
         const starsHtml = m.stars ? ' ' + '★'.repeat(Math.min(parseInt(m.stars)||0,5)) : '';
         const phoneHtml = m.phone ? `<div class="hotel-phone">📞 ${m.phone}</div>` : '';
-        const addrHtml  = m.address ? `<div class="hotel-addr">📍 ${m.address}</div>` : '';
+        const addrHtml  = (s.address||m.address) ? `<div class="hotel-addr">📍 ${s.address||m.address}</div>` : '';
         hotelStrip = `
           <div class="hotel-dates">
             <span class="hotel-ci"><span class="hotel-dt-lbl">Check-in</span> ${ciStr}</span>
@@ -2776,6 +2854,7 @@ function renderTimeline() {
               <div class="seg-route">${isHotel ? (s.carrier||orig) : routeHtml}${!isHotel ? nights : ''}</div>
               ${isHotel ? hotelStrip : (timeStrip || '')}
               ${!isHotel && sub ? `<div class="seg-sub">${sub}</div>` : ''}
+              ${!isHotel && s.address ? `<div class="hotel-addr">📍 ${s.address}</div>` : ''}
               ${isHotel && m.stars ? `<div class="seg-sub">${'★'.repeat(Math.min(parseInt(m.stars)||0,5))} ${m.nights ? m.nights+' nights' : ''}</div>` : ''}
             </div>
             <div class="seg-right">
@@ -2850,7 +2929,7 @@ function detailFields(s) {
 
   // ── HOTEL ─────────────────────────────────────────────
   if (type === 'hotel') {
-    out += df('Address', m.address);
+    out += df('Address', s.address || m.address);
     out += df('Room', m.room_type);
     out += df('Check-in', m.checkin_time);
     out += df('Check-out', m.checkout_time);
@@ -2872,6 +2951,23 @@ function detailFields(s) {
     out += df('Phone', m.phone);
     out += df('Dep timezone', s.departs_tz);
     out += df('Price', m.price);
+    out += df('Confirmation', s.confirmation_ref);
+  }
+
+  // ── GENERIC (event / meeting / appointment / activity / other / custom) ─────
+  if (!['flight','train','hotel','taxi'].includes(type)) {
+    const _addr = s.address || m.address;
+    if (_addr) {
+      const mapUrl = m.lat && m.lon
+        ? `https://www.openstreetmap.org/?mlat=${m.lat}&mlon=${m.lon}#map=17/${m.lat}/${m.lon}`
+        : `https://www.openstreetmap.org/search?query=${encodeURIComponent(_addr)}`;
+      out += df('Address', `<a href="${mapUrl}" target="_blank" style="color:var(--blue)">${_addr}</a>`);
+    } else if (m.enrich_status === 'no_match' && s.origin) {
+      out += `<div style="grid-column:1/-1;padding:6px 10px;background:#fef3e8;border-radius:6px;font-size:12px;color:#9a6000;border:1px solid #f5d5b0">
+        📍 Couldn't find an exact address for "${s.origin}"
+      </div>`;
+    }
+    out += df('With', s.carrier);
     out += df('Confirmation', s.confirmation_ref);
   }
 
@@ -2928,6 +3024,7 @@ async function sendDialogTurn(text, {showInThread=true, bypassGuardrails=false}=
     dlg.ttNote       = res.timetable_note || null;
     dlg.returnDraft  = res.return_draft || null;
     dlg.returnAvNote = res.return_aviationstack_note || null;
+    dlg.moreSegments = res.more_segments || [];
 
     if (showInThread) appendThread('user', text);
 
@@ -3013,6 +3110,39 @@ function cancelDialog() {
   document.getElementById('nlInput').placeholder = 'e.g. flight ZRH to HRG Oct 10 07:15 Swiss LX392…';
   document.getElementById('nlInput').value = '';
   // no auto-focus
+}
+
+function appendMoreSegmentsPrompt(items) {
+  const thread = document.getElementById('dialogThread');
+  const msgEl = document.createElement('div');
+  msgEl.className = 'dialog-msg bot';
+  msgEl.textContent = items.length === 1
+    ? "Saved \u2713 You also mentioned another one \u2014 want me to log it too?"
+    : `Saved \u2713 You also mentioned ${items.length} more \u2014 want me to log them too?`;
+  thread.appendChild(msgEl);
+
+  const actionsEl = document.createElement('div');
+  actionsEl.style.cssText = 'display:flex;flex-direction:column;gap:6px;margin:4px 0 8px 0';
+  items.forEach((item, i) => {
+    const btn = document.createElement('button');
+    btn.className = 'btn btn-ghost';
+    btn.style.cssText = 'text-align:left;font-size:12px;padding:6px 10px';
+    btn.textContent = `+ ${item}`;
+    btn.onclick = async () => {
+      actionsEl.querySelectorAll('button').forEach(b => b.disabled = true);
+      dlg.moreSegments = items.filter((_, j) => j !== i);
+      await sendDialogTurn(item, {showInThread:true});
+    };
+    actionsEl.appendChild(btn);
+  });
+  const skipBtn = document.createElement('button');
+  skipBtn.className = 'btn btn-ghost';
+  skipBtn.style.cssText = 'text-align:left;font-size:12px;padding:6px 10px;color:var(--ink3)';
+  skipBtn.textContent = "No thanks, that's all";
+  skipBtn.onclick = () => { actionsEl.querySelectorAll('button').forEach(b => b.disabled = true); cancelDialog(); };
+  actionsEl.appendChild(skipBtn);
+  thread.appendChild(actionsEl);
+  thread.scrollTop = thread.scrollHeight;
 }
 
 function appendGuardrailInline(message, options, meta) {
@@ -3137,24 +3267,24 @@ function setNlLoading(on) {
 
 // ── SUMMARY CARD ─────────────────────────────────────────────
 
-const TYPE_ICON_MAP = {flight:'✈',hotel:'🏨',train:'🚂',taxi:'🚕',car:'🚗',activity:'🎯',other:'📌'};
-
 function renderSummary(draft, avNote, ttNote) {
   const area = document.getElementById('summaryArea');
-  const icon = TYPE_ICON_MAP[draft.type] || '📌';
+  const cfg = typeCfg(draft.type);
+  const icon = cfg.icon;
+  const isGeneric = cfg.category === 'generic';
 
   const fields = [
-    ['Type',        draft.type],
-    ['From',        draft.origin],
-    ['To',          draft.destination],
+    ['Type',        cfg.label],
+    [isGeneric ? 'Location' : 'From', draft.origin],
+    isGeneric ? null : ['To', draft.destination],
     ['Carrier',     draft.carrier],
     ['Flight',      draft.flight_iata],
-    ['Departs',     fmtDraftTime(draft.departs_at, draft.departs_tz)],
-    ['Arrives',     fmtDraftTime(draft.arrives_at, draft.arrives_tz)],
+    [isGeneric ? 'Starts' : 'Departs', fmtDraftTime(draft.departs_at, draft.departs_tz)],
+    [isGeneric ? 'Ends'   : 'Arrives', fmtDraftTime(draft.arrives_at, draft.arrives_tz)],
     ['Ref',         draft.confirmation_ref],
     ['Notes',       draft.meta && draft.meta.notes ? draft.meta.notes : null],
     ['Check-in nights', draft.meta && draft.meta.nights ? draft.meta.nights : null],
-  ].filter(([, v]) => v);
+  ].filter(Boolean).filter(([, v]) => v);
 
   const fieldsHtml = fields.map(([lbl, val]) =>
     `<div class="sum-field">
@@ -3174,13 +3304,21 @@ function renderSummary(draft, avNote, ttNote) {
       <span>${ttNote}</span>
     </div>` : '';
 
+  const pending = dlg.moreSegments || [];
+  const moreHtml = pending.length ? `
+    <div class="av-note" style="align-items:flex-start">
+      <span class="av-note-icon">✓</span>
+      <span>Saving this one first. I also spotted ${pending.length} more in your message — I'll offer to add ${pending.length === 1 ? 'it' : 'them'} right after:<br>${pending.map(p => `• ${p}`).join('<br>')}</span>
+    </div>` : '';
+
   area.innerHTML = `
     <div class="summary-card">
-      <div class="summary-header">${icon} ${(draft.type||'').toUpperCase()} SUMMARY</div>
+      <div class="summary-header">${icon} ${(cfg.label||draft.type||'').toUpperCase()} SUMMARY</div>
       <div class="summary-body">${fieldsHtml}</div>
     </div>
     ${avHtml}
     ${ttHtml}
+    ${moreHtml}
     <div class="summary-footer">
       <button class="btn btn-ghost btn-sm" onclick="cancelDialog()">Cancel</button>
       <button class="btn btn-ghost btn-sm" onclick="editSummary()">Edit</button>
@@ -3198,6 +3336,7 @@ function editSummary() {
 async function confirmSave() {
   const segDate = (dlg.draft && dlg.draft.departs_at) ? dlg.draft.departs_at.slice(0,10) : null;
   checkDateGuardrail(segDate, async (targetTripId) => {
+   checkOverlapGuardrail(dlg.draft.type, dlg.draft.departs_at, dlg.draft.arrives_at, null, async () => {
     const saveBtn = document.querySelector('.summary-footer .btn-accent');
     if (saveBtn) { saveBtn.disabled = true; saveBtn.textContent = 'Saving…'; }
     try {
@@ -3209,14 +3348,22 @@ async function confirmSave() {
         body: JSON.stringify({trip_id: targetTripId || currentTrip.id, draft}),
       });
       if (!r.ok) throw new Error(await r.text());
-      cancelDialog();
       await selectTrip(currentTrip);
+      const pending = dlg.moreSegments || [];
+      document.getElementById('summaryArea').innerHTML = '';
+      dlg.draft = null;
+      if (pending.length) {
+        appendMoreSegmentsPrompt(pending);
+      } else {
+        cancelDialog();
+      }
       toast('Segment saved ✓');
     } catch(e) {
       toast('Error saving [ERR03] — check console');
       console.error('[ERR03]', e);
       if (saveBtn) { saveBtn.disabled = false; saveBtn.textContent = 'Save segment ✓'; }
     }
+   });
   });
 }
 
@@ -3228,42 +3375,41 @@ function fmtDraftTime(dt, tz) {
 }
 
 // ── SEGMENT MODAL ─────────────────────────────────────────────
-const TYPE_PLACEHOLDERS = {
-  flight:   {from:'ZRH or Zurich',to:'HRG or Hurghada',carrier:'Swiss LX 392',fromLbl:'From',toLbl:'To',carrierLbl:'Flight'},
-  hotel:    {from:'City or address',to:'',carrier:'Hotel name',fromLbl:'Location',toLbl:'Check-out date',carrierLbl:'Property'},
-  train:    {from:'Bern Hbf',to:'Zürich HB',carrier:'SBB IC 1',fromLbl:'From',toLbl:'To',carrierLbl:'Train'},
-  taxi:     {from:'Pickup address',to:'Dropoff address',carrier:'Driver or company name',fromLbl:'Pickup',toLbl:'Dropoff',carrierLbl:'Driver / Company'},
-  car:      {from:'Pick-up',to:'Drop-off',carrier:'Hertz / Avis…',fromLbl:'Pick-up',toLbl:'Drop-off',carrierLbl:'Provider'},
-  activity: {from:'Location',to:'',carrier:'Operator',fromLbl:'Location',toLbl:'',carrierLbl:'Activity name'},
-  other:    {from:'',to:'',carrier:'',fromLbl:'From',toLbl:'To',carrierLbl:'Name'},
-};
 let currentType = 'flight';
 
 function pickType(btn, type) {
   document.querySelectorAll('.type-btn').forEach(b => b.classList.remove('sel'));
-  btn.classList.add('sel');
+  if (btn) btn.classList.add('sel');
   currentType = type;
-  const p = TYPE_PLACEHOLDERS[type] || TYPE_PLACEHOLDERS.other;
+  const p = typeCfg(type);
   document.getElementById('fFrom').placeholder     = p.from;
   document.getElementById('fTo').placeholder       = p.to;
   document.getElementById('fCarrier').placeholder  = p.carrier;
   document.getElementById('lblFrom').textContent   = p.fromLbl;
   document.getElementById('lblTo').textContent     = p.toLbl;
   document.getElementById('lblCarrier').textContent= p.carrierLbl;
-  const isHotelType  = type === 'hotel';
+  const isHotelType  = p.category === 'stay';
+  const isGeneric    = p.category === 'generic';
   const isFlightType = type === 'flight';
-  document.getElementById('arrRow').style.display           = (isHotelType || ['flight','train'].includes(type)) ? 'grid' : 'none';
+  document.getElementById('arrRow').style.display           = (isHotelType || isGeneric || ['flight','train'].includes(type)) ? 'grid' : 'none';
   document.getElementById('taxiFields').style.display       = type === 'taxi'  ? 'block' : 'none';
-  document.getElementById('hotelFields').style.display      = type === 'hotel' ? 'block' : 'none';
+  document.getElementById('hotelFields').style.display      = isHotelType ? 'block' : 'none';
+  // Address field: show for all types with contextual placeholder
+  const addrPlaceholders = {flight:'e.g. Terminal 3, Zurich Airport', hotel:'e.g. Rua Bandeira Paulista, 555', train:'e.g. Zurich HB, Platform 4', taxi:'e.g. pickup street address'};
+  document.getElementById('fAddress').placeholder = addrPlaceholders[type] || 'Street address';
   document.getElementById('carrierRow').style.display       = isFlightType ? 'none' : '';
   document.getElementById('flightCarrierRow').style.display = isFlightType ? 'grid' : 'none';
-  // Hotel: rename date/time labels
-  document.getElementById('lblDepDate').textContent = isHotelType ? 'Check-in date'  : 'Departure date';
-  document.getElementById('lblDepTime').textContent = isHotelType ? 'Check-in time'  : 'Departure time';
-  document.getElementById('lblArrDate').textContent = isHotelType ? 'Check-out date' : 'Arrival date';
-  document.getElementById('lblArrTime').textContent = isHotelType ? 'Check-out time' : 'Arrival time';
-  // Hotel: hide "To" field (not meaningful for hotels)
-  document.getElementById('fTo').closest('.form-row').style.display = isHotelType ? 'none' : '';
+  // Hotel / generic (event, meeting, appointment, other, custom): rename date/time labels
+  document.getElementById('lblDepDate').textContent = isHotelType ? 'Check-in date'  : (isGeneric ? 'Start date' : 'Departure date');
+  document.getElementById('lblDepTime').textContent = isHotelType ? 'Check-in time'  : (isGeneric ? 'Start time' : 'Departure time');
+  document.getElementById('lblArrDate').textContent = isHotelType ? 'Check-out date' : (isGeneric ? 'End date'   : 'Arrival date');
+  document.getElementById('lblArrTime').textContent = isHotelType ? 'Check-out time' : (isGeneric ? 'End time'   : 'Arrival time');
+  // Hotel / generic: hide "To" field (not meaningful — single location)
+  document.getElementById('fTo').closest('.form-row').style.display = (isHotelType || isGeneric) ? 'none' : '';
+  // Ref/notes/arrival placeholders — swap away from flight-flavored examples for non-flight types
+  document.getElementById('fArrTime').placeholder = isFlightType ? '12:35' : (isHotelType ? '11:00' : (isGeneric ? '12:00' : '12:35'));
+  document.getElementById('fRef').placeholder      = isFlightType ? 'LX3K9M' : (isGeneric ? 'e.g. booking or reference number' : 'Ref / booking number');
+  document.getElementById('fNotes').placeholder    = isFlightType ? 'Seat 12A, terminal 2…' : (isGeneric ? 'Any extra details…' : 'Any extra details…');
 }
 
 function openAddSeg() {
@@ -3290,9 +3436,10 @@ function openEditSeg(id) {
   if (enrichBtn) enrichBtn.style.display = seg4enrich && ['flight','train','hotel'].includes(seg4enrich.type) ? 'inline-flex' : 'none';
   clearSegForm();
   const typeBtn = [...document.querySelectorAll('.type-btn')]
-    .find(b => b.getAttribute('onclick').includes(`'${seg.type}'`));
-  if (typeBtn) pickType(typeBtn, seg.type);
+    .find(b => (b.getAttribute('onclick')||'').includes(`'${seg.type}'`));
+  pickType(typeBtn || null, seg.type);
   document.getElementById('fFrom').value    = seg.origin || '';
+  document.getElementById('fAddress').value  = seg.address || (seg.meta && seg.meta.address) || '';
   document.getElementById('fTo').value      = seg.destination || '';
   document.getElementById('fCarrier').value = seg.carrier || '';
   // For flights: split carrier "Swiss LX966" → airline + flight number
@@ -3311,7 +3458,7 @@ function openEditSeg(id) {
   document.getElementById('fNotes').value   = (seg.meta && seg.meta.notes) || '';
   document.getElementById('fConfirmed').checked = seg.confirmed;
   if (seg.type === 'hotel' && seg.meta) {
-    document.getElementById('fHotelAddress').value = seg.meta.address  || '';
+    // address now uses top-level fAddress field
     document.getElementById('fHotelPhone').value   = seg.meta.phone    || '';
     document.getElementById('fHotelRoom').value    = seg.meta.room_type|| '';
   }
@@ -3319,8 +3466,8 @@ function openEditSeg(id) {
 }
 
 function clearSegForm() {
-  ['fFrom','fTo','fCarrier','fAirline','fFlightNum','fDepDate','fDepTime','fArrDate','fArrTime','fDepTz','fRef','fNotes',
-   'fTaxiPhone','fTaxiDriver','fHotelAddress','fHotelPhone','fHotelRoom']
+  ['fFrom','fTo','fCarrier','fAirline','fFlightNum','fDepDate','fDepTime','fArrDate','fArrTime','fDepTz','fRef','fNotes','fAddress',
+   'fTaxiPhone','fTaxiDriver','fHotelPhone','fHotelRoom']
     .forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
   document.getElementById('taxiFields').style.display       = 'none';
   document.getElementById('hotelFields').style.display      = 'none';
@@ -3355,6 +3502,7 @@ async function saveSeg() {
     trip_id:          currentTrip.id,
     type:             currentType,
     origin:           document.getElementById('fFrom').value.trim() || null,
+    address:          document.getElementById('fAddress').value.trim() || null,
     destination:      document.getElementById('fTo').value.trim() || null,
     carrier:          (() => {
       if (currentType === 'flight') {
@@ -3387,18 +3535,18 @@ async function saveSeg() {
         if (fn) m.flight_iata = fn;
       }
       if (currentType === 'hotel') {
-        const addr = document.getElementById('fHotelAddress').value.trim();
         const ph   = document.getElementById('fHotelPhone').value.trim();
         const room = document.getElementById('fHotelRoom').value.trim();
-        if (addr) m.address   = addr; else if (!addr && m.address) {} // keep existing
         if (ph)   m.phone     = ph;
         if (room) m.room_type = room;
+        delete m.address; // migrated to top-level field
       }
       return m;
     })(),
   };
   const segDate = body.departs_at ? body.departs_at.slice(0,10) : null;
   checkDateGuardrail(segDate, async (targetTripId) => {
+   checkOverlapGuardrail(body.type, body.departs_at, body.arrives_at, editingSegId, async () => {
     if (targetTripId) body.trip_id = targetTripId;
     const url    = editingSegId ? `${API}/api/segments/${editingSegId}` : `${API}/api/segments/`;
     const method = editingSegId ? 'PATCH' : 'POST';
@@ -3407,6 +3555,7 @@ async function saveSeg() {
     closeSegModal();
     await selectTrip(currentTrip);
     toast(editingSegId ? 'Segment updated' : 'Segment added');
+   });
   });
 }
 
@@ -3803,7 +3952,7 @@ async function editAssistSend() {
       const stuckMsg = data.message || "I'm not sure I can help with this edit. Would you like to report it?";
       const stuckEl = document.createElement('div');
       stuckEl.className = 'stuck-card';
-      stuckEl.innerHTML = `<p>${stuckMsg}</p><div class="stuck-actions"><a class="stuck-btn primary" href="mailto:waypoint@emdm.ch?subject=Bug+report" target="_blank">🐛 Report a bug</a><a class="stuck-btn" href="mailto:waypoint@emdm.ch?subject=Feature+request" target="_blank">✦ Request a feature</a></div>`;
+      stuckEl.innerHTML = `<p>${stuckMsg}</p><div class="stuck-actions"><a class="stuck-btn primary" href="mailto:traveldex@emdm.ch?subject=Bug+report" target="_blank">🐛 Report a bug</a><a class="stuck-btn" href="mailto:traveldex@emdm.ch?subject=Feature+request" target="_blank">✦ Request a feature</a></div>`;
       document.querySelector('#editAssistThread')?.appendChild(stuckEl);
     } else {
       _editAssistAddMsg('bot', data.message || 'Done!');
@@ -3823,6 +3972,7 @@ async function editAssistSend() {
     if (u.departs_time)    document.getElementById('fDepTime').value = u.departs_time;
     if (u.arrives_date)    document.getElementById('fArrDate').value = u.arrives_date;
     if (u.arrives_time)    document.getElementById('fArrTime').value = u.arrives_time;
+    if (u.address)           document.getElementById('fAddress').value = u.address;
     if (u.confirmation_ref) document.getElementById('fRef').value   = u.confirmation_ref;
     if (u.notes != null)   document.getElementById('fNotes').value  = u.notes;
     if (u.confirmed != null) document.getElementById('fConfirmed').checked = !!u.confirmed;
@@ -3998,7 +4148,7 @@ async function tripAssistSend() {
       const tc = document.getElementById('tripAssistThread');
       if (tc) {
         const sc = document.createElement('div'); sc.className='stuck-card';
-        sc.innerHTML=`<p>${d.message||'I got stuck on this one.'}</p><div class="stuck-actions"><a class="stuck-btn primary" href="mailto:waypoint@emdm.ch?subject=Bug+report" target="_blank">🐛 Report a bug</a><a class="stuck-btn" href="mailto:waypoint@emdm.ch?subject=Feature+request" target="_blank">✦ Request a feature</a></div>`; tc.appendChild(sc); tc.scrollTop=tc.scrollHeight;
+        sc.innerHTML=`<p>${d.message||'I got stuck on this one.'}</p><div class="stuck-actions"><a class="stuck-btn primary" href="mailto:traveldex@emdm.ch?subject=Bug+report" target="_blank">🐛 Report a bug</a><a class="stuck-btn" href="mailto:traveldex@emdm.ch?subject=Feature+request" target="_blank">✦ Request a feature</a></div>`; tc.appendChild(sc); tc.scrollTop=tc.scrollHeight;
       }
     } else {
       _tripAssistMsg('bot', d.message);
@@ -4311,6 +4461,7 @@ function checkDateGuardrail(segDate, onProceed) {
   );
 
   const fmt = d => d ? d.split('-').reverse().join('.') : '?';
+  document.getElementById('guardrailTitle').textContent = '⚠ Date outside trip range';
   document.getElementById('guardrailMsg').textContent =
     `The segment date (${fmt(segDate)}) is outside "${currentTrip.name}" ` +
     `(${fmt(start)} – ${fmt(end)}). How would you like to proceed?`;
@@ -4369,12 +4520,74 @@ function checkDateGuardrail(segDate, onProceed) {
 
   document.getElementById('guardrailOverlay').classList.add('open');
 }
+
+// ── OVERLAP / DOUBLE-BOOKING GUARDRAIL ────────────────────────
+// Only "blocking" types (where you're physically committed somewhere — flight,
+// train, taxi, event, meeting, appointment, activity, custom types) are checked
+// against each other. "Background" bookings (hotel, car rental) never conflict —
+// you can have a meeting during a hotel stay or while a rental car is booked.
+function typeBlocking(type) {
+  const cfg = typeCfg(type);
+  return cfg.blocking !== false;
+}
+
+function segWindow(departsAt, arrivesAt) {
+  if (!departsAt) return null;
+  const start = new Date(departsAt);
+  if (isNaN(start)) return null;
+  let end = arrivesAt ? new Date(arrivesAt) : null;
+  if (!end || isNaN(end) || end <= start) end = new Date(start.getTime() + 60 * 60000); // default 1h window
+  return [start, end];
+}
+
+function findTimeConflicts(type, departsAt, arrivesAt, excludeId) {
+  if (!typeBlocking(type)) return [];
+  const win = segWindow(departsAt, arrivesAt);
+  if (!win) return [];
+  const [s1, e1] = win;
+  const segs = (currentTrip && currentTrip.segments) || [];
+  return segs.filter(s => {
+    if (excludeId && s.id === excludeId) return false;
+    if (!typeBlocking(s.type)) return false;
+    const w2 = segWindow(s.departs_at, s.arrives_at);
+    if (!w2) return false;
+    const [s2, e2] = w2;
+    return s1 < e2 && s2 < e1;
+  });
+}
+
+function checkOverlapGuardrail(type, departsAt, arrivesAt, excludeId, onProceed) {
+  const conflicts = findTimeConflicts(type, departsAt, arrivesAt, excludeId);
+  if (!conflicts.length) { onProceed(); return; }
+
+  const fmtT = iso => iso ? iso.slice(11,16) : '?';
+  const lines = conflicts.map(c => {
+    const cfg = typeCfg(c.type);
+    const what = c.carrier || c.origin || cfg.label;
+    return `• ${cfg.icon} ${cfg.label} — ${what} at ${fmtT(c.departs_at)}`;
+  }).join('\n');
+
+  document.getElementById('guardrailTitle').textContent = '⚠ Possible double-booking';
+  document.getElementById('guardrailMsg').textContent =
+    `This overlaps in time with ${conflicts.length === 1 ? 'an existing segment' : conflicts.length + ' existing segments'}:\n${lines}`;
+
+  const actions = document.getElementById('guardrailActions');
+  actions.innerHTML = '';
+  const btnAnyway = document.createElement('button');
+  btnAnyway.className = 'btn btn-ghost';
+  btnAnyway.style.color = 'var(--text-tertiary)';
+  btnAnyway.textContent = 'Save anyway';
+  btnAnyway.onclick = () => { closeGuardrail(); onProceed(); };
+  actions.appendChild(btnAnyway);
+
+  document.getElementById('guardrailOverlay').classList.add('open');
+}
 </script>
 
 <!-- ── AUTH SCREEN ─────────────────────────────────────────── -->
 <div class="auth-screen" id="authScreen" style="display:none">
   <div class="auth-card">
-    <div class="auth-logo"><div class="auth-logo-dot"></div>Waypoint</div>
+    <div class="auth-logo"><div class="auth-logo-dot"></div>Traveldex</div>
 
     <!-- LOGIN -->
     <div id="authLogin">

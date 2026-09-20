@@ -10,6 +10,7 @@ class SegmentBase(BaseModel):
     arrives_tz: Optional[str] = None
     origin: Optional[str] = None
     destination: Optional[str] = None
+    address: Optional[str] = None
     carrier: Optional[str] = None
     confirmation_ref: Optional[str] = None
     confirmed: bool = False
@@ -31,6 +32,17 @@ class SegmentOut(SegmentBase):
     raw_email_id: Optional[str] = None
     created_at: datetime
     updated_at: datetime
+
+class CustomSegmentTypeCreate(BaseModel):
+    label: str
+    icon: Optional[str] = "📌"
+
+class CustomSegmentTypeOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: str
+    key: str
+    label: str
+    icon: str
 
 class TripBase(BaseModel):
     name: str

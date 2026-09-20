@@ -51,6 +51,7 @@ class DialogResponse(BaseModel):
     timetable_note: Optional[str] = None
     guardrail_hit: Optional[dict] = None
     train_options: Optional[list] = None   # structured connections for UI picker
+    more_segments: list[str] = []           # other distinct segments detected in the same message, not yet logged
     history: list[DialogMessage] = []
 
 class DialogConfirmRequest(BaseModel):
@@ -61,7 +62,7 @@ class DialogConfirmRequest(BaseModel):
 # ── Endpoints ────────────────────────────────────────────────────────────────
 
 @router.post("/text", response_model=SegmentOut, status_code=201)
-def parse_text(body: ParseRequest, bg: BackgroundTasks, db: Session = Depends(get_db), user: dict = Depends(get_current_user)):
+async def parse_text(body: ParseRequest, bg: BackgroundTasks, db: Session = Depends(get_db), user: dict = Depends(get_current_user)):
     """One-shot NL parse — kept for backward compatibility."""
     _verify_trip_ownership(body.trip_id, user, db)
 
@@ -129,7 +130,15 @@ async def parse_dialog(body: DialogRequest, db: Session = Depends(get_db), user:
             marker = " ← CURRENT" if t.get("isCurrent") else ""
             lines.append(f"  - {t['name']} ({t.get('start_date','?')} to {t.get('end_date','?')}){marker}")
         trip_context = "\n\nAVAILABLE TRIPS (user is currently viewing the CURRENT one):\n" + "\n".join(lines)
-    messages = [{"role": "system", "content": SYSTEM_DIALOG + trip_context}]
+
+    from app.models.models import CustomSegmentType
+    custom_types = db.query(CustomSegmentType).filter(CustomSegmentType.user_id == user["id"]).all()
+    custom_types_context = ""
+    if custom_types:
+        ct_lines = [f"  - key=\"{ct.key}\" label=\"{ct.label}\"" for ct in custom_types]
+        custom_types_context = "\n\nCUSTOM SEGMENT TYPES (this user's own saved types — use the key if one matches):\n" + "\n".join(ct_lines)
+
+    messages = [{"role": "system", "content": SYSTEM_DIALOG + trip_context + custom_types_context}]
     for m in body.history:
         messages.append({"role": m.role, "content": m.content})
 
@@ -165,7 +174,7 @@ async def parse_dialog(body: DialogRequest, db: Session = Depends(get_db), user:
         gpt["question"] = (
             "I\'ve asked a few times and I\'m still not sure I understand what you need. "
             "This might be something I can\'t handle yet — or a bug. "
-            "Would you like to report it so we can improve Waypoint?"
+            "Would you like to report it so we can improve Traveldex?"
         )
 
     if status=='ready' and draft.get('type')=='flight' and draft.get('flight_iata'):
@@ -189,7 +198,7 @@ async def parse_dialog(body: DialogRequest, db: Session = Depends(get_db), user:
                 missing=[],
                 history=new_history,
             )
-    return DialogResponse(status=status,question=gpt.get('question'),draft=draft,return_draft=return_draft,missing=gpt.get('missing',[]),aviationstack_note=av_note,return_aviationstack_note=return_av_note,timetable_note=timetable_note,history=new_history)
+    return DialogResponse(status=status,question=gpt.get('question'),draft=draft,return_draft=return_draft,missing=gpt.get('missing',[]),aviationstack_note=av_note,return_aviationstack_note=return_av_note,timetable_note=timetable_note,more_segments=gpt.get('more_segments',[]),history=new_history)
 
 
 @router.post("/dialog/confirm", response_model=SegmentOut, status_code=201)
@@ -235,7 +244,7 @@ import os as _os
 
 _dialog_log_path = _os.path.join(_os.path.dirname(__file__), "../../logs/dialog.log")
 _os.makedirs(_os.path.dirname(_dialog_log_path), exist_ok=True)
-_dlog = logging.getLogger("waypoint.dialog")
+_dlog = logging.getLogger("traveldex.dialog")
 if not _dlog.handlers:
     _h = _lh.RotatingFileHandler(
         _dialog_log_path, maxBytes=10*1024*1024, backupCount=2, encoding="utf-8"

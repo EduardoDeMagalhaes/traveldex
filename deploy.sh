@@ -1,9 +1,9 @@
 #!/bin/bash
-# Waypoint deploy script — busts asset cache on every deploy
+# Traveldex deploy script — busts asset cache on every deploy
 set -e
-cd /home/eduardo/waypoint
+cd /home/eduardo/traveldex
 
-echo "=== Waypoint Deploy ==="
+echo "=== Traveldex Deploy ==="
 
 # 1. Remove old hashed files
 rm -f static/css/*.*.css static/js/*.*.js
@@ -12,7 +12,7 @@ rm -f static/css/*.*.css static/js/*.*.js
 python3 << 'PYEOF'
 import hashlib, shutil, os
 
-base = '/home/eduardo/waypoint/static'
+base = '/home/eduardo/traveldex/static'
 index_path = f'{base}/index.html'
 
 # Read original index (with plain filenames)
@@ -48,7 +48,7 @@ print('index.html updated')
 PYEOF
 
 # 3. Restart service
-sudo systemctl restart waypoint
+sudo systemctl restart traveldex
 sleep 2
 echo "=== Done ==="
-sudo systemctl status waypoint --no-pager | tail -2
+sudo systemctl status traveldex --no-pager | tail -2

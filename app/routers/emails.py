@@ -138,7 +138,7 @@ def _geocode_iata_or_city(name: str) -> tuple[float,float] | None:
     q = name.strip()
     url = f"https://nominatim.openstreetmap.org/search?q={urllib.parse.quote(q)}&format=json&limit=1&accept-language=en"
     try:
-        req = urllib.request.Request(url, headers={"User-Agent": "Waypoint/1.0 trip.helper@emdm.ch"})
+        req = urllib.request.Request(url, headers={"User-Agent": "Traveldex/1.0 trip.helper@emdm.ch"})
         with urllib.request.urlopen(req, timeout=4) as r:
             data = json.loads(r.read())
         if data:
@@ -534,8 +534,8 @@ a{{display:inline-block;background:#b5651d;color:#fff;padding:12px 24px;border-r
 </head><body><div class="card">
 <div style="font-size:32px;margin-bottom:16px">✦</div>
 <h2>Added to {trip_obj.name}</h2>
-<p>Your segments have been assigned. Open Waypoint to see your itinerary.</p>
-<a href="{FRONTEND_URL}">Open Waypoint</a>
+<p>Your segments have been assigned. Open Traveldex to see your itinerary.</p>
+<a href="{FRONTEND_URL}">Open Traveldex</a>
 </div></body></html>"""
     return HTMLResponse(html)
 
