@@ -165,7 +165,7 @@ class LoginRequest(BaseModel):
 @router.post("/login")
 async def login(body: LoginRequest, response: Response, db: Session = Depends(get_db)):
     row = db.execute(
-        text("SELECT id, username, email, password_hash, is_verified, is_admin, is_disabled FROM users WHERE email=:email"),
+        text("SELECT id, username, email, password_hash, is_verified, is_admin, is_disabled, has_seen_welcome FROM users WHERE email=:email"),
         {"email": body.email}
     ).mappings().fetchone()
 
@@ -193,7 +193,8 @@ async def login(body: LoginRequest, response: Response, db: Session = Depends(ge
             "id": row["id"],
             "username": row["username"],
             "email": row["email"],
-            "is_admin": bool(row["is_admin"])
+            "is_admin": bool(row["is_admin"]),
+            "has_seen_welcome": bool(row["has_seen_welcome"])
         }
     }
 
@@ -214,21 +215,35 @@ async def me(request: Request, db: Session = Depends(get_db)):
         raise HTTPException(401, "Session expired")
 
     row = db.execute(
-        text("SELECT id, username, email, is_admin, home_city, home_airports, avatar_url FROM users WHERE id=:id"),
+        text("SELECT id, username, email, is_admin, home_city, home_airports, avatar_url, has_seen_welcome FROM users WHERE id=:id"),
         {"id": user_id}
     ).mappings().fetchone()
     if not row:
         raise HTTPException(401, "User not found")
 
     return {
-        "id":            row["id"],
-        "username":      row["username"],
-        "email":         row["email"],
-        "is_admin":      bool(row["is_admin"]),
-        "home_city":     row["home_city"] or "",
-        "home_airports": row["home_airports"] or "",
-        "avatar_url":    row["avatar_url"] or "",
+        "id":               row["id"],
+        "username":         row["username"],
+        "email":            row["email"],
+        "is_admin":         bool(row["is_admin"]),
+        "home_city":        row["home_city"] or "",
+        "home_airports":    row["home_airports"] or "",
+        "avatar_url":       row["avatar_url"] or "",
+        "has_seen_welcome": bool(row["has_seen_welcome"]),
     }
+
+
+@router.post("/welcome-seen")
+async def mark_welcome_seen(request: Request, db: Session = Depends(get_db)):
+    token = request.cookies.get(COOKIE_NAME)
+    if not token:
+        raise HTTPException(401, "Not authenticated")
+    user_id = decode_session(token)
+    if not user_id:
+        raise HTTPException(401, "Session expired")
+    db.execute(text("UPDATE users SET has_seen_welcome=1 WHERE id=:id"), {"id": user_id})
+    db.commit()
+    return {"ok": True}
 
 
 

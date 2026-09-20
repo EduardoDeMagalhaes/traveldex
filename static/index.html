@@ -1082,6 +1082,40 @@ body{font-family:var(--sans);background:var(--paper);color:var(--ink);min-height
   </div>
 </div>
 
+<div class="overlay" id="welcomeOverlay">
+  <div class="modal" style="max-width:440px">
+    <div class="modal-title">✦ Welcome to Traveldex</div>
+    <div style="font-size:13px;color:var(--ink2);line-height:1.6">
+      <p style="margin:0 0 14px">Three ways to build a trip — use whichever's fastest:</p>
+      <div style="display:flex;flex-direction:column;gap:10px;margin-bottom:16px">
+        <div style="display:flex;gap:10px;align-items:flex-start">
+          <span style="font-size:16px">📬</span>
+          <span><strong style="color:var(--ink)">Forward a booking email</strong> to
+            <span style="font-family:var(--mono);color:var(--accent)">add@traveldex.ch</span> —
+            it shows up in your Inbox, parsed automatically.</span>
+        </div>
+        <div style="display:flex;gap:10px;align-items:flex-start">
+          <span style="font-size:16px">📄</span>
+          <span><strong style="color:var(--ink)">Upload a PDF or photo</strong> of a confirmation,
+            ticket, or boarding pass from the home screen.</span>
+        </div>
+        <div style="display:flex;gap:10px;align-items:flex-start">
+          <span style="font-size:16px">✦</span>
+          <span><strong style="color:var(--ink)">Tell the AI planner</strong> what you're doing —
+            it drafts the itinerary for you.</span>
+        </div>
+      </div>
+      <p style="margin:0;font-size:12px;color:var(--ink3)">
+        This is an early beta — if something's broken or missing, use the
+        🐛 report link and it'll reach me directly.
+      </p>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-primary" onclick="closeWelcomeModal()">Got it</button>
+    </div>
+  </div>
+</div>
+
 <div class="overlay" id="guardrailOverlay">
 <div class="modal" style="max-width:400px">
   <div class="modal-title" id="guardrailTitle">⚠ Date outside trip range</div>
@@ -1181,10 +1215,24 @@ async function boot() {
   await loadOrphans();
   await loadUsageWidget();
   openHomeView();
+  maybeShowWelcome();
 }
 
 // ── AUTH UI ───────────────────────────────────────────────────
 function showAuthScreen()  { document.getElementById('authScreen').style.display = 'flex'; }
+
+function maybeShowWelcome() {
+  if (currentUser && !currentUser.has_seen_welcome) {
+    document.getElementById('welcomeOverlay').classList.add('open');
+  }
+}
+async function closeWelcomeModal() {
+  document.getElementById('welcomeOverlay').classList.remove('open');
+  if (currentUser) currentUser.has_seen_welcome = true;
+  try {
+    await fetch(`${API}/api/auth/welcome-seen`, {method:'POST', credentials:'include'});
+  } catch(e) { /* best-effort — non-critical if this fails */ }
+}
 function hideAuthScreen()  { document.getElementById('authScreen').style.display = 'none'; }
 function showLogin()    { _authPanel('authLogin'); }
 function showRegister() { _authPanel('authRegister'); }
@@ -1250,6 +1298,7 @@ async function doLogin() {
     await loadTrips();
     if (Array.isArray(trips) && trips.length) selectTrip(trips[0]);
     else renderEmpty();
+    maybeShowWelcome();
   } catch(e) { err.textContent = 'Connection error'; }
   finally { btn.disabled = false; btn.textContent = 'Sign in'; }
 }
@@ -1442,7 +1491,7 @@ function renderProfilePage(container) {
         <div class="profile-section-title">Source emails</div>
         <p style="font-size:13px;color:var(--ink3);margin:0 0 16px;line-height:1.6;">
           Forward booking confirmations from any of these addresses to
-          <strong style="color:var(--ink2)">traveldex@emdm.ch</strong> and they'll
+          <strong style="color:var(--ink2)">add@traveldex.ch</strong> and they'll
           be routed to your account automatically.
         </p>
         <div id="sourceEmailList" class="source-email-list">
@@ -2379,7 +2428,7 @@ function renderHome(container) {
     <div class="home-email-tip">
       <span>📬</span>
       <span>Forward booking emails to</span>
-      <span class="home-email-addr" title="Click to copy" onclick="copyEmailAddr(this)">traveldex@emdm.ch</span>
+      <span class="home-email-addr" title="Click to copy" onclick="copyEmailAddr(this)">add@traveldex.ch</span>
       <span style="margin-left:auto;font-size:11px;color:var(--ink4)">and they'll appear in Inbox</span>
     </div>
 
@@ -2403,7 +2452,7 @@ function homeSubtitle(upcoming, past) {
   return `${past.length} past trip${past.length===1?'':'s'}`;
 }
 function copyEmailAddr(el) {
-  navigator.clipboard.writeText('traveldex@emdm.ch').then(() => {
+  navigator.clipboard.writeText('add@traveldex.ch').then(() => {
     const orig = el.textContent;
     el.textContent = 'Copied!';
     setTimeout(() => el.textContent = orig, 1500);
@@ -2555,8 +2604,8 @@ function appendStuckCard(message) {
   card.innerHTML = `
     <p>${msg}</p>
     <div class="stuck-actions">
-      <a class="stuck-btn primary" href="mailto:traveldex@emdm.ch?subject=Bug+report&body=What+I+tried+to+do:%0A%0AWhat+happened:%0A%0ABrowser:" target="_blank">🐛 Report a bug</a>
-      <a class="stuck-btn" href="mailto:traveldex@emdm.ch?subject=Feature+request&body=What+I'd+like+Traveldex+to+do:" target="_blank">✦ Request a feature</a>
+      <a class="stuck-btn primary" href="mailto:add@traveldex.ch?subject=Bug+report&body=What+I+tried+to+do:%0A%0AWhat+happened:%0A%0ABrowser:" target="_blank">🐛 Report a bug</a>
+      <a class="stuck-btn" href="mailto:add@traveldex.ch?subject=Feature+request&body=What+I'd+like+Traveldex+to+do:" target="_blank">✦ Request a feature</a>
       <button class="stuck-btn" onclick="cancelDialog()">Start over</button>
     </div>`;
   thread.appendChild(card);
@@ -3952,7 +4001,7 @@ async function editAssistSend() {
       const stuckMsg = data.message || "I'm not sure I can help with this edit. Would you like to report it?";
       const stuckEl = document.createElement('div');
       stuckEl.className = 'stuck-card';
-      stuckEl.innerHTML = `<p>${stuckMsg}</p><div class="stuck-actions"><a class="stuck-btn primary" href="mailto:traveldex@emdm.ch?subject=Bug+report" target="_blank">🐛 Report a bug</a><a class="stuck-btn" href="mailto:traveldex@emdm.ch?subject=Feature+request" target="_blank">✦ Request a feature</a></div>`;
+      stuckEl.innerHTML = `<p>${stuckMsg}</p><div class="stuck-actions"><a class="stuck-btn primary" href="mailto:add@traveldex.ch?subject=Bug+report" target="_blank">🐛 Report a bug</a><a class="stuck-btn" href="mailto:add@traveldex.ch?subject=Feature+request" target="_blank">✦ Request a feature</a></div>`;
       document.querySelector('#editAssistThread')?.appendChild(stuckEl);
     } else {
       _editAssistAddMsg('bot', data.message || 'Done!');
@@ -4148,7 +4197,7 @@ async function tripAssistSend() {
       const tc = document.getElementById('tripAssistThread');
       if (tc) {
         const sc = document.createElement('div'); sc.className='stuck-card';
-        sc.innerHTML=`<p>${d.message||'I got stuck on this one.'}</p><div class="stuck-actions"><a class="stuck-btn primary" href="mailto:traveldex@emdm.ch?subject=Bug+report" target="_blank">🐛 Report a bug</a><a class="stuck-btn" href="mailto:traveldex@emdm.ch?subject=Feature+request" target="_blank">✦ Request a feature</a></div>`; tc.appendChild(sc); tc.scrollTop=tc.scrollHeight;
+        sc.innerHTML=`<p>${d.message||'I got stuck on this one.'}</p><div class="stuck-actions"><a class="stuck-btn primary" href="mailto:add@traveldex.ch?subject=Bug+report" target="_blank">🐛 Report a bug</a><a class="stuck-btn" href="mailto:add@traveldex.ch?subject=Feature+request" target="_blank">✦ Request a feature</a></div>`; tc.appendChild(sc); tc.scrollTop=tc.scrollHeight;
       }
     } else {
       _tripAssistMsg('bot', d.message);
