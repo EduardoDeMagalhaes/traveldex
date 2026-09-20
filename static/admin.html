@@ -49,6 +49,23 @@ td{padding:8px 10px;border-bottom:1px solid var(--paper3);vertical-align:middle}
 .mono{font-family:var(--mono);font-size:12px}
 .linkbox{font-family:var(--mono);font-size:11px;background:var(--paper2);border:1px solid var(--paper3);
   border-radius:6px;padding:6px 8px;word-break:break-all;margin-top:6px}
+.stat{cursor:pointer;transition:border-color .15s}
+.stat:hover{border-color:var(--accent)}
+.stat.active{border-color:var(--accent);background:var(--paper3)}
+.section{display:none}
+.section.open{display:block}
+tr.userrow{cursor:pointer}
+tr.userrow:hover td{background:var(--paper2)}
+#modalBack{position:fixed;inset:0;background:#00131f80;display:none;align-items:center;justify-content:center;z-index:50}
+#modalBack.open{display:flex}
+.modal{background:var(--paper);border:1px solid var(--paper3);border-radius:12px;padding:24px;width:100%;max-width:440px;
+  max-height:85vh;overflow-y:auto}
+.modal h3{font-size:16px;margin-bottom:14px;word-break:break-all}
+.modal dl{display:grid;grid-template-columns:120px 1fr;gap:8px 10px;font-size:13px;margin-bottom:18px}
+.modal dt{color:var(--ink3)}
+.modal dd{font-family:var(--mono);font-size:12px}
+.modal .row-actions{margin-bottom:10px}
+.modal-close{float:right;cursor:pointer;color:var(--ink3);font-size:13px}
 </style>
 </head>
 <body>
@@ -61,26 +78,34 @@ td{padding:8px 10px;border-bottom:1px solid var(--paper3);vertical-align:middle}
 
   <div class="stats" id="stats"></div>
 
-  <h2>Users</h2>
-  <div class="searchbar">
-    <input type="text" id="userSearch" placeholder="Search by email or username…">
-    <button class="btn" onclick="loadUsers()">Search</button>
+  <div class="section" id="usersSection">
+    <h2>Users <span style="font-weight:400;color:var(--ink3);font-size:12px">— click a row for details</span></h2>
+    <div class="searchbar">
+      <input type="text" id="userSearch" placeholder="Search by email or username…">
+      <button class="btn" onclick="loadUsers()">Search</button>
+    </div>
+    <table>
+      <thead><tr><th>Email</th><th>Verified</th><th>Admin</th><th>Trips</th><th>Created</th></tr></thead>
+      <tbody id="usersBody"></tbody>
+    </table>
   </div>
-  <table>
-    <thead><tr><th>Email</th><th>Verified</th><th>Admin</th><th>Trips</th><th>Welcome seen</th><th>Created</th><th>Actions</th></tr></thead>
-    <tbody id="usersBody"></tbody>
-  </table>
 
-  <h2>Recent inbound emails</h2>
-  <div class="searchbar">
-    <label style="display:flex;align-items:center;gap:6px;font-size:13px;color:var(--ink2)">
-      <input type="checkbox" id="failedOnly" onchange="loadEmails()"> Failed parses only
-    </label>
+  <div class="section" id="emailsSection">
+    <h2>Recent inbound emails</h2>
+    <div class="searchbar">
+      <label style="display:flex;align-items:center;gap:6px;font-size:13px;color:var(--ink2)">
+        <input type="checkbox" id="failedOnly" onchange="loadEmails()"> Failed parses only
+      </label>
+    </div>
+    <table>
+      <thead><tr><th>From</th><th>Subject</th><th>Status</th><th>Received</th></tr></thead>
+      <tbody id="emailsBody"></tbody>
+    </table>
   </div>
-  <table>
-    <thead><tr><th>From</th><th>Subject</th><th>Status</th><th>Received</th></tr></thead>
-    <tbody id="emailsBody"></tbody>
-  </table>
+</div>
+
+<div id="modalBack" onclick="if(event.target===this) closeModal()">
+  <div class="modal" id="modalBody"></div>
 </div>
 
 <script>
@@ -106,6 +131,19 @@ async function boot() {
   loadStats(); loadUsers(); loadEmails();
 }
 
+const SECTION_FOR_STAT = {
+  'Users':'usersSection', 'Verified':'usersSection', 'Disabled':'usersSection',
+  'Emails (24h)':'emailsSection', 'Failed parses (24h)':'emailsSection',
+};
+let usersById = {};
+
+function toggleSection(id, statEls) {
+  const el = document.getElementById(id);
+  const opening = !el.classList.contains('open');
+  el.classList.toggle('open', opening);
+  statEls.forEach(s => s.classList.toggle('active', opening));
+}
+
 async function loadStats() {
   const s = await api('/api/admin/stats');
   const items = [
@@ -113,44 +151,81 @@ async function loadStats() {
     ['Trips', s.trips_total], ['Emails (24h)', s.emails_24h], ['Failed parses (24h)', s.emails_failed_24h],
   ];
   document.getElementById('stats').innerHTML = items.map(([l,n]) =>
-    `<div class="stat"><div class="n">${n}</div><div class="l">${l}</div></div>`).join('');
+    `<div class="stat" data-label="${l}"><div class="n">${n}</div><div class="l">${l}</div></div>`).join('');
+  document.querySelectorAll('.stat').forEach(el => {
+    const label = el.dataset.label;
+    const sectionId = SECTION_FOR_STAT[label];
+    if (!sectionId) return;
+    const groupEls = [...document.querySelectorAll('.stat')].filter(s => SECTION_FOR_STAT[s.dataset.label] === sectionId);
+    el.onclick = () => toggleSection(sectionId, groupEls);
+  });
 }
 
 async function loadUsers() {
   const q = document.getElementById('userSearch').value.trim();
   const rows = await api('/api/admin/users' + (q ? `?q=${encodeURIComponent(q)}` : ''));
+  usersById = Object.fromEntries(rows.map(u => [u.id, u]));
   document.getElementById('usersBody').innerHTML = rows.map(u => `
-    <tr id="u-${u.id}">
+    <tr id="u-${u.id}" class="userrow" onclick="openUser('${u.id}')">
       <td>${esc(u.email)}${u.is_disabled ? ' <span class="badge warn">disabled</span>' : ''}</td>
       <td>${u.is_verified ? '<span class="badge ok">yes</span>' : '<span class="badge mut">no</span>'}</td>
       <td>${u.is_admin ? '<span class="badge ok">admin</span>' : ''}</td>
       <td>${u.trip_count}</td>
-      <td>${u.has_seen_welcome ? 'yes' : 'no'}</td>
       <td class="mono">${fmtDate(u.created_at)}</td>
-      <td>
-        <div class="row-actions">
-          ${!u.is_verified ? `<button class="btn" onclick="verifyUser('${u.id}')">Verify</button>` : ''}
-          ${u.is_disabled
-            ? `<button class="btn" onclick="enableUser('${u.id}')">Enable</button>`
-            : `<button class="btn" onclick="disableUser('${u.id}')">Disable</button>`}
-          <button class="btn" onclick="resetLink('${u.id}')">Reset link</button>
-          <button class="btn danger" onclick="deleteUser('${u.id}','${esc(u.email)}')">Delete</button>
-        </div>
-        <div id="link-${u.id}"></div>
-      </td>
     </tr>`).join('');
 }
 
-async function verifyUser(id)  { await api(`/api/admin/users/${id}/verify`, {method:'POST'}); loadUsers(); }
-async function disableUser(id) { await api(`/api/admin/users/${id}/disable`, {method:'POST'}); loadUsers(); }
-async function enableUser(id)  { await api(`/api/admin/users/${id}/enable`, {method:'POST'}); loadUsers(); }
-async function deleteUser(id, email) {
-  if (!confirm(`Delete ${email} and all their trips? This can't be undone.`)) return;
-  await api(`/api/admin/users/${id}`, {method:'DELETE'}); loadUsers(); loadStats();
+function openUser(id) {
+  const u = usersById[id];
+  if (!u) return;
+  document.getElementById('modalBody').innerHTML = `
+    <span class="modal-close" onclick="closeModal()">close ✕</span>
+    <h3>${esc(u.email)}</h3>
+    <dl>
+      <dt>Verified</dt><dd>${u.is_verified ? 'yes' : 'no'}</dd>
+      <dt>Admin</dt><dd>${u.is_admin ? 'yes' : 'no'}</dd>
+      <dt>Disabled</dt><dd>${u.is_disabled ? 'yes' : 'no'}</dd>
+      <dt>Trips</dt><dd>${u.trip_count}</dd>
+      <dt>Welcome seen</dt><dd>${u.has_seen_welcome ? 'yes' : 'no'}</dd>
+      <dt>Created</dt><dd>${fmtDate(u.created_at)}</dd>
+      <dt>Last login</dt><dd>${fmtDate(u.last_login_at)}</dd>
+      <dt>Last activity</dt><dd>${fmtDate(u.last_seen_at)}</dd>
+    </dl>
+    <div class="row-actions">
+      ${!u.is_verified ? `<button class="btn" onclick="verifyUser('${u.id}')">Verify</button>` : ''}
+      ${u.is_disabled
+        ? `<button class="btn" onclick="enableUser('${u.id}')">Enable</button>`
+        : `<button class="btn" onclick="disableUser('${u.id}')">Disable</button>`}
+      <button class="btn" onclick="resetLink('${u.id}', '${esc(u.email)}')">Send reset email</button>
+      <button class="btn danger" onclick="deleteUser('${u.id}','${esc(u.email)}')">Delete</button>
+    </div>
+    <div id="link-${u.id}"></div>
+  `;
+  document.getElementById('modalBack').classList.add('open');
 }
-async function resetLink(id) {
-  const d = await api(`/api/admin/users/${id}/reset-link`, {method:'POST'});
-  document.getElementById(`link-${id}`).innerHTML = `<div class="linkbox">${esc(d.url)}</div>`;
+
+function closeModal() {
+  document.getElementById('modalBack').classList.remove('open');
+}
+
+async function verifyUser(id)  { await api(`/api/admin/users/${id}/verify`, {method:'POST'}); await loadUsers(); loadStats(); openUser(id); }
+async function disableUser(id) { await api(`/api/admin/users/${id}/disable`, {method:'POST'}); await loadUsers(); loadStats(); openUser(id); }
+async function enableUser(id)  { await api(`/api/admin/users/${id}/enable`, {method:'POST'}); await loadUsers(); loadStats(); openUser(id); }
+async function deleteUser(id, email) {
+  if (!confirm(`Delete ${email} and all their trips, segments and inbound emails? This can't be undone.`)) return;
+  await api(`/api/admin/users/${id}`, {method:'DELETE'});
+  closeModal();
+  loadUsers(); loadStats();
+}
+async function resetLink(id, email) {
+  const box = document.getElementById(`link-${id}`);
+  box.innerHTML = `<div class="linkbox">Sending…</div>`;
+  try {
+    await api(`/api/admin/users/${id}/reset-link`, {method:'POST'});
+    box.innerHTML = `<div class="linkbox">Reset email sent to ${esc(email)} (valid 1h)</div>`;
+  } catch (e) {
+    box.innerHTML = `<div class="linkbox">Failed to send: ${esc(e.message || e)}</div>`;
+  }
 }
 
 async function loadEmails() {
