@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy import text
 from itsdangerous import URLSafeTimedSerializer, BadSignature, SignatureExpired
 from app.database import get_db
+from datetime import datetime, timezone, timedelta
 import os
 
 COOKIE_NAME   = "wp_session"
@@ -27,11 +28,28 @@ def get_current_user(request: Request, db: Session = Depends(get_db)) -> dict:
     if not user_id:
         raise HTTPException(401, "Session expired")
     row = db.execute(
-        text("SELECT id, username, email, is_admin FROM users WHERE id=:id"),
+        text("SELECT id, username, email, is_admin, last_seen_at FROM users WHERE id=:id"),
         {"id": user_id}
     ).mappings().fetchone()
     if not row:
         raise HTTPException(401, "User not found")
+
+    # Cheap "last active" tracking for the admin panel: only write when the
+    # existing stamp is missing or more than 5 minutes old, so this doesn't
+    # turn into a DB write on every single API call.
+    stale = True
+    if row["last_seen_at"]:
+        try:
+            stale = datetime.now(timezone.utc) - datetime.fromisoformat(row["last_seen_at"]) > timedelta(minutes=5)
+        except ValueError:
+            stale = True
+    if stale:
+        db.execute(
+            text("UPDATE users SET last_seen_at=:now WHERE id=:id"),
+            {"now": datetime.now(timezone.utc).isoformat(), "id": user_id}
+        )
+        db.commit()
+
     return dict(row)
 
 def get_current_user_optional(request: Request, db: Session = Depends(get_db)):

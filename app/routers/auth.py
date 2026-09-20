@@ -178,6 +178,13 @@ async def login(body: LoginRequest, response: Response, db: Session = Depends(ge
     if row["is_disabled"]:
         raise HTTPException(403, "This account has been disabled")
 
+    now_iso = datetime.now(timezone.utc).isoformat()
+    db.execute(
+        text("UPDATE users SET last_login_at=:now, last_seen_at=:now WHERE id=:id"),
+        {"now": now_iso, "id": row["id"]}
+    )
+    db.commit()
+
     token = make_session(row["id"])
     response.set_cookie(
         key=COOKIE_NAME,

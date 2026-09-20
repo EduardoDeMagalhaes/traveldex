@@ -44,7 +44,7 @@ async def list_users(q: str = "", admin=Depends(require_admin), db: Session = De
     if q:
         rows = db.execute(
             text("""SELECT id, username, email, is_verified, is_admin, is_disabled,
-                            has_seen_welcome, created_at
+                            has_seen_welcome, created_at, last_login_at, last_seen_at
                      FROM users WHERE email LIKE :q OR username LIKE :q
                      ORDER BY created_at DESC LIMIT 200"""),
             {"q": f"%{q}%"}
@@ -52,7 +52,7 @@ async def list_users(q: str = "", admin=Depends(require_admin), db: Session = De
     else:
         rows = db.execute(
             text("""SELECT id, username, email, is_verified, is_admin, is_disabled,
-                            has_seen_welcome, created_at
+                            has_seen_welcome, created_at, last_login_at, last_seen_at
                      FROM users ORDER BY created_at DESC LIMIT 200""")
         ).mappings().all()
     out = []
@@ -111,10 +111,12 @@ async def delete_user(user_id: str, admin=Depends(require_admin), db: Session = 
 
 @router.post("/users/{user_id}/reset-link")
 async def create_reset_link(user_id: str, admin=Depends(require_admin), db: Session = Depends(get_db)):
-    """Generate a password-reset link for a user without sending an email —
-    useful when a beta tester is stuck and support needs to hand them a link directly."""
-    from app.routers.auth import create_token
-    row = db.execute(text("SELECT email FROM users WHERE id=:id"), {"id": user_id}).mappings().fetchone()
+    """Trigger the SAME password-reset email a user gets from the login page's
+    'forgot password' link — sent to their own inbox, not handed to the admin.
+    This is support hitting the self-service button on the user's behalf, not a
+    side channel: whoever controls the inbox controls the reset, same as always."""
+    from app.routers.auth import create_token, send_reset_email
+    row = db.execute(text("SELECT email, username FROM users WHERE id=:id"), {"id": user_id}).mappings().fetchone()
     if not row:
         raise HTTPException(404, "User not found")
     db.execute(
@@ -126,7 +128,8 @@ async def create_reset_link(user_id: str, admin=Depends(require_admin), db: Sess
     expires = (datetime.now(timezone.utc) + timedelta(hours=1)).isoformat()
     db.execute(text("UPDATE email_tokens SET expires_at=:exp WHERE token=:tok"), {"exp": expires, "tok": token})
     db.commit()
-    return {"email": row["email"], "url": f"https://traveldex.ch/?token={token}"}
+    send_reset_email(row["email"], row["username"], token)
+    return {"ok": True, "email": row["email"]}
 
 
 @router.get("/raw-emails")
