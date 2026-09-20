@@ -6,8 +6,8 @@ import os, smtplib
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
 
-FROM_EMAIL   = os.getenv("FROM_EMAIL", "trip.helper@emdm.ch")
-FRONTEND_URL = os.getenv("FRONTEND_URL", "https://traveldex.emdm.ch")
+FROM_EMAIL   = os.getenv("FROM_EMAIL", "add@traveldex.ch")
+FRONTEND_URL = os.getenv("FRONTEND_URL", "https://traveldex.ch")
 
 
 def send_email(to: str, subject: str, html: str, text: str):
@@ -27,35 +27,35 @@ def _email_template(heading: str, body_html: str, cta_url: str, cta_label: str, 
 <html lang="en">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{heading}</title></head>
-<body style="margin:0;padding:0;background:#ede7da;font-family:'DM Sans',Arial,sans-serif;">
-<table width="100%" cellpadding="0" cellspacing="0" style="background:#ede7da;padding:40px 16px;">
+<body style="margin:0;padding:0;background:#e9f4fc;font-family:'DM Sans',Arial,sans-serif;">
+<table width="100%" cellpadding="0" cellspacing="0" style="background:#e9f4fc;padding:40px 16px;">
 <tr><td align="center">
 <table width="520" cellpadding="0" cellspacing="0" style="max-width:520px;width:100%;">
   <tr><td style="padding-bottom:24px;text-align:center;">
-    <span style="font-family:Georgia,serif;font-size:22px;font-weight:700;color:#1a1814;letter-spacing:.5px;">
+    <span style="font-family:Georgia,serif;font-size:22px;font-weight:700;color:#0a2540;letter-spacing:.5px;">
       &#10022; Traveldex
     </span>
   </td></tr>
-  <tr><td style="background:#f5f0e8;border-radius:12px;padding:40px 36px;box-shadow:0 2px 8px rgba(0,0,0,.08);">
-    <h1 style="margin:0 0 16px;font-family:Georgia,serif;font-size:26px;font-weight:700;color:#1a1814;line-height:1.2;">
+  <tr><td style="background:#ffffff;border-radius:12px;padding:40px 36px;box-shadow:0 2px 8px rgba(10,37,64,.08);">
+    <h1 style="margin:0 0 16px;font-family:Georgia,serif;font-size:26px;font-weight:700;color:#0a2540;line-height:1.2;">
       {heading}
     </h1>
     {body_html}
     <table cellpadding="0" cellspacing="0" style="margin:32px 0 0;">
-      <tr><td style="background:#c4611a;border-radius:8px;">
+      <tr><td style="background:#0568c4;border-radius:8px;">
         <a href="{cta_url}" style="display:inline-block;padding:14px 32px;color:#fff;
            font-family:'DM Sans',Arial,sans-serif;font-size:15px;font-weight:600;
            text-decoration:none;letter-spacing:.2px;">{cta_label}</a>
       </td></tr>
     </table>
-    <p style="margin:20px 0 0;font-size:12px;color:#8a847c;word-break:break-all;">
-      Or copy this link: <a href="{cta_url}" style="color:#c4611a;">{cta_url}</a>
+    <p style="margin:20px 0 0;font-size:12px;color:#5c7891;word-break:break-all;">
+      Or copy this link: <a href="{cta_url}" style="color:#0568c4;">{cta_url}</a>
     </p>
-    <hr style="margin:32px 0;border:none;border-top:1px solid #e0d8cc;">
-    <p style="margin:0;font-size:12px;color:#8a847c;line-height:1.6;">{footnote}</p>
+    <hr style="margin:32px 0;border:none;border-top:1px solid #d8ecf9;">
+    <p style="margin:0;font-size:12px;color:#5c7891;line-height:1.6;">{footnote}</p>
   </td></tr>
   <tr><td style="padding-top:24px;text-align:center;">
-    <p style="margin:0;font-size:11px;color:#c4bdb4;">Traveldex &middot; trip.helper@emdm.ch</p>
+    <p style="margin:0;font-size:11px;color:#8fa8bd;">Traveldex &middot; add@traveldex.ch</p>
   </td></tr>
 </table>
 </td></tr>
@@ -73,10 +73,10 @@ def send_verification_email(to: str, username: str, token: str):
         f"— Traveldex"
     )
     body = (
-        f"<p style=\"margin:0 0 16px;font-size:16px;color:#4a4540;line-height:1.6;\">"
-        f"  Hi <strong style=\"color:#1a1814\">{username}</strong>,"
+        f"<p style=\"margin:0 0 16px;font-size:16px;color:#3d5872;line-height:1.6;\">"
+        f"  Hi <strong style=\"color:#0a2540\">{username}</strong>,"
         f"</p>"
-        "<p style=\"margin:0;font-size:15px;color:#4a4540;line-height:1.7;\">"
+        "<p style=\"margin:0;font-size:15px;color:#3d5872;line-height:1.7;\">"
         "  Welcome to Traveldex. Click below to confirm your email address"
         "  and activate your account."
         "</p>"
@@ -101,10 +101,10 @@ def send_reset_email(to: str, username: str, token: str):
         f"— Traveldex"
     )
     body = (
-        f"<p style=\"margin:0 0 16px;font-size:16px;color:#4a4540;line-height:1.6;\">"
-        f"  Hi <strong style=\"color:#1a1814\">{username}</strong>,"
+        f"<p style=\"margin:0 0 16px;font-size:16px;color:#3d5872;line-height:1.6;\">"
+        f"  Hi <strong style=\"color:#0a2540\">{username}</strong>,"
         f"</p>"
-        "<p style=\"margin:0;font-size:15px;color:#4a4540;line-height:1.7;\">"
+        "<p style=\"margin:0;font-size:15px;color:#3d5872;line-height:1.7;\">"
         "  We received a request to reset the password for your Traveldex account."
         "  Click below to choose a new password."
         "</p>"
@@ -158,12 +158,12 @@ def send_assignment_email(to: str, subject: str, segments_data: list, trips_and_
     Send a 'where should we add this?' email.
     trips_and_tokens: list of (token_str, trip_or_None)
     """
-    api_url = os.getenv("FRONTEND_URL", "https://traveldex.emdm.ch")
+    api_url = os.getenv("FRONTEND_URL", "https://traveldex.ch")
     resolve_base = f"{api_url}/api/emails/resolve"
     reply_subject = f"Re: {subject}" if subject else "Where should we add this booking?"
 
     seg_rows = "".join(
-        '<li style="padding:6px 0;border-bottom:1px solid #e0d8cc;font-size:14px;color:#4a4540;">' +
+        '<li style="padding:6px 0;border-bottom:1px solid #d8ecf9;font-size:14px;color:#3d5872;">' +
         _fmt_segment_row(s) + "</li>"
         for s in segments_data
     )
@@ -194,7 +194,7 @@ def send_assignment_email(to: str, subject: str, segments_data: list, trips_and_
             btns_plain += f"  Add to {label}: {url}\n"
 
     body_html = (
-        '<p style="margin:0 0 16px;font-size:15px;color:#4a4540;line-height:1.7;">' +
+        '<p style="margin:0 0 16px;font-size:15px;color:#3d5872;line-height:1.7;">' +
         "We parsed your forwarded email but weren\u2019t sure which trip to add it to." +
         " Tap a button below to assign it:" +
         "</p>" +
@@ -245,19 +245,19 @@ def send_ingest_reply(to: str, status: str, subject: str,
         if trip_name:
             label = "New trip:" if trip_created else "Trip:"
             trip_line = (
-                f'<p style="margin:0 0 20px;font-size:13px;color:#8a847c;">'
-                f'{label} <strong style="color:#4a4540">{trip_name}</strong></p>'
+                f'<p style="margin:0 0 20px;font-size:13px;color:#5c7891;">'
+                f'{label} <strong style="color:#3d5872">{trip_name}</strong></p>'
             )
         else:
             trip_line = ""
         seg_rows = "".join(
-            '<li style="padding:6px 0;border-bottom:1px solid #e0d8cc;'
-            'font-size:14px;color:#4a4540;">'
+            '<li style="padding:6px 0;border-bottom:1px solid #d8ecf9;'
+            'font-size:14px;color:#3d5872;">'
             + _fmt_segment_row(s) + "</li>"
             for s in segments_data
         )
         body_html = (
-            '<p style="margin:0 0 16px;font-size:15px;color:#4a4540;line-height:1.7;">'
+            '<p style="margin:0 0 16px;font-size:15px;color:#3d5872;line-height:1.7;">'
             "We parsed your forwarded email and added the following to Traveldex:"
             "</p>"
             + trip_line
@@ -278,10 +278,10 @@ def send_ingest_reply(to: str, status: str, subject: str,
     elif status == "no_segments":
         heading = "We couldn\u2019t find any travel details"
         body_html = (
-            '<p style="margin:0 0 16px;font-size:15px;color:#4a4540;line-height:1.7;">'
+            '<p style="margin:0 0 16px;font-size:15px;color:#3d5872;line-height:1.7;">'
             "We received your forwarded email but couldn\u2019t extract any travel segments from it."
             "</p>"
-            '<p style="margin:0;font-size:15px;color:#4a4540;line-height:1.7;">'
+            '<p style="margin:0;font-size:15px;color:#3d5872;line-height:1.7;">'
             "This can happen with heavily formatted emails or scanned documents. "
             "You can add segments manually in the app, or try forwarding a plain-text version."
             "</p>"
@@ -296,10 +296,10 @@ def send_ingest_reply(to: str, status: str, subject: str,
     elif status == "no_trip":
         heading = "Couldn\u2019t match your email to a trip"
         body_html = (
-            '<p style="margin:0 0 16px;font-size:15px;color:#4a4540;line-height:1.7;">'
+            '<p style="margin:0 0 16px;font-size:15px;color:#3d5872;line-height:1.7;">'
             "We parsed your email but couldn\u2019t find a matching trip in your account."
             "</p>"
-            '<p style="margin:0;font-size:15px;color:#4a4540;line-height:1.7;">'
+            '<p style="margin:0;font-size:15px;color:#3d5872;line-height:1.7;">'
             "Open Traveldex to create a trip first, then forward the email again \u2014 "
             "or add the segment manually."
             "</p>"
@@ -314,10 +314,10 @@ def send_ingest_reply(to: str, status: str, subject: str,
     else:
         heading = "Something went wrong"
         body_html = (
-            '<p style="margin:0 0 16px;font-size:15px;color:#4a4540;line-height:1.7;">'
+            '<p style="margin:0 0 16px;font-size:15px;color:#3d5872;line-height:1.7;">'
             "We received your email but ran into a problem while processing it."
             "</p>"
-            '<p style="margin:0;font-size:15px;color:#4a4540;line-height:1.7;">'
+            '<p style="margin:0;font-size:15px;color:#3d5872;line-height:1.7;">'
             "Please try forwarding it again, or add your travel details manually in the app."
             "</p>"
         )
@@ -368,14 +368,14 @@ def send_unregistered_reply(to: str):
         f"— Traveldex"
     )
     body_html = (
-        "<p style=\"margin:0 0 12px;font-size:15px;color:#4a4540;line-height:1.7;\">"
+        "<p style=\"margin:0 0 12px;font-size:15px;color:#3d5872;line-height:1.7;\">"
         "  We received your forwarded email but couldn&#39;t find a Traveldex account"
-        f" registered to <strong style=\"color:#1a1814\">{to}</strong>."
+        f" registered to <strong style=\"color:#0a2540\">{to}</strong>."
         "</p>"
-        "<p style=\"margin:0 0 12px;font-size:15px;color:#4a4540;line-height:1.7;\">"
+        "<p style=\"margin:0 0 12px;font-size:15px;color:#3d5872;line-height:1.7;\">"
         "  There are two ways to fix this:"
         "</p>"
-        "<ul style=\"margin:0 0 16px;padding-left:20px;font-size:14px;color:#4a4540;line-height:1.8;\">"
+        "<ul style=\"margin:0 0 16px;padding-left:20px;font-size:14px;color:#3d5872;line-height:1.8;\">"
         "  <li><strong>New to Traveldex?</strong> Create a free account — use this exact email address when you register.</li>"
         f"  <li><strong>Already have an account?</strong> Log in and add <em>{to}</em> as a source email in your Profile.</li>"
         "</ul>"

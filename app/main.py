@@ -149,6 +149,10 @@ async def root_router(request: Request):
 async def login_route():
     return FileResponse(os.path.join(static_dir, "index.html"))
 
+@app.get("/reset-password", include_in_schema=False)
+async def reset_password_route():
+    return FileResponse(os.path.join(static_dir, "index.html"))
+
 @app.get("/register", include_in_schema=False)
 async def register_route():
     return FileResponse(os.path.join(static_dir, "index.html"))
