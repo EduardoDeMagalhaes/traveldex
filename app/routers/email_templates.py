@@ -6,22 +6,29 @@ import os, smtplib
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
 
-FROM_EMAIL   = os.getenv("FROM_EMAIL", "add@traveldex.ch")
-FRONTEND_URL = os.getenv("FRONTEND_URL", "https://traveldex.ch")
+FROM_EMAIL    = os.getenv("FROM_EMAIL", "add@traveldex.ch")
+NOREPLY_EMAIL = os.getenv("NOREPLY_EMAIL", "noreply@traveldex.ch")
+FRONTEND_URL  = os.getenv("FRONTEND_URL", "https://traveldex.ch")
 
 
-def send_email(to: str, subject: str, html: str, text: str):
+def send_email(to: str, subject: str, html: str, text: str, from_email: str = None):
+    """from_email overrides the default sender (add@traveldex.ch) — used for
+    verification/reset emails, which go out as NOREPLY_EMAIL: that mailbox
+    silently discards anything sent to it (see /etc/postfix/virtual_tripdex),
+    so a user replying to "did you request this reset?" doesn't vanish into
+    the booking-email parser or bounce weirdly."""
+    sender = from_email or FROM_EMAIL
     msg = MIMEMultipart("alternative")
     msg["Subject"] = subject
-    msg["From"]    = f"Traveldex <{FROM_EMAIL}>"
+    msg["From"]    = f"Traveldex <{sender}>"
     msg["To"]      = to
     msg.attach(MIMEText(text, "plain"))
     msg.attach(MIMEText(html, "html"))
     with smtplib.SMTP("localhost") as s:
-        s.sendmail(FROM_EMAIL, [to], msg.as_string())
+        s.sendmail(sender, [to], msg.as_string())
 
 
-def _email_template(heading: str, body_html: str, cta_url: str, cta_label: str, footnote: str) -> str:
+def _email_template(heading: str, body_html: str, cta_url: str, cta_label: str, footnote: str, contact_email: str = None) -> str:
     """Branded HTML email — Traveldex visual identity."""
     return f"""<!DOCTYPE html>
 <html lang="en">
@@ -55,7 +62,7 @@ def _email_template(heading: str, body_html: str, cta_url: str, cta_label: str, 
     <p style="margin:0;font-size:12px;color:#5c7891;line-height:1.6;">{footnote}</p>
   </td></tr>
   <tr><td style="padding-top:24px;text-align:center;">
-    <p style="margin:0;font-size:11px;color:#8fa8bd;">Traveldex &middot; add@traveldex.ch</p>
+    <p style="margin:0;font-size:11px;color:#8fa8bd;">Traveldex &middot; {contact_email or "add@traveldex.ch"}</p>
   </td></tr>
 </table>
 </td></tr>
@@ -86,9 +93,10 @@ def send_verification_email(to: str, username: str, token: str):
         body_html=body,
         cta_url=link,
         cta_label="Confirm email address",
-        footnote="This link expires in 24 hours. If you didn't create a Traveldex account, you can safely ignore this email."
+        footnote="This link expires in 24 hours. If you didn't create a Traveldex account, you can safely ignore this email. This is an automated message — replies to this address aren't received.",
+        contact_email=NOREPLY_EMAIL
     )
-    send_email(to, subject, html, text)
+    send_email(to, subject, html, text, from_email=NOREPLY_EMAIL)
 
 def send_reset_email(to: str, username: str, token: str):
     link = f"{FRONTEND_URL}/reset-password?token={token}"
@@ -114,9 +122,10 @@ def send_reset_email(to: str, username: str, token: str):
         body_html=body,
         cta_url=link,
         cta_label="Reset password",
-        footnote="This link expires in 1 hour and can only be used once. If you didn't request a password reset, you can safely ignore this email — your account remains secure."
+        footnote="This link expires in 1 hour and can only be used once. If you didn't request a password reset, you can safely ignore this email — your account remains secure. This is an automated message — replies to this address aren't received.",
+        contact_email=NOREPLY_EMAIL
     )
-    send_email(to, subject, html, text)
+    send_email(to, subject, html, text, from_email=NOREPLY_EMAIL)
 
 
 SEGMENT_ICONS = {

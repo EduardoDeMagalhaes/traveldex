@@ -1,7 +1,15 @@
 from fastapi import FastAPI, Request, UploadFile, File, Header, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
-import os, subprocess
+import os, subprocess, logging
+
+logging.basicConfig(
+    level=os.getenv("LOG_LEVEL", "INFO"),
+    format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+)
+logger = logging.getLogger("traveldex")
+logger.info("=== Traveldex starting up (pid=%s) ===", os.getpid())
+logger.info("FRONTEND_URL=%s  FROM_EMAIL=%s", os.getenv("FRONTEND_URL", "(default)"), os.getenv("FROM_EMAIL", "(default)"))
 
 from app.database import Base, engine
 from app.routers import trips, segments, emails, lookup, enrich, auth
@@ -39,6 +47,7 @@ def _run_migrations():
             conn.commit()
 
 _run_migrations()
+logger.info("DB migrations complete")
 
 app = FastAPI(title="Traveldex", version="0.1.0")
 
@@ -106,6 +115,7 @@ app.include_router(source_emails.router)
 app.include_router(feedback.router)
 app.include_router(custom_types.router)
 app.include_router(admin.router)
+logger.info("%d routers registered", len(app.routes))
 
 @app.get("/health")
 def health():
@@ -190,3 +200,8 @@ async def no_cache_html(request, call_next):
 
 if os.path.exists(static_dir):
     app.mount("/", StaticFiles(directory=static_dir, html=True), name="static")
+    logger.info("Static files mounted from %s", static_dir)
+else:
+    logger.warning("Static dir %s does not exist — static files NOT mounted", static_dir)
+
+logger.info("=== Traveldex startup complete ===")
