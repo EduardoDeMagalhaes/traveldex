@@ -39,7 +39,7 @@ def _run_migrations():
 
 _run_migrations()
 
-app = FastAPI(title="Tripdex", version="0.1.0")
+app = FastAPI(title="Traveldex", version="0.1.0")
 
 app.add_middleware(
     CORSMiddleware,
@@ -130,7 +130,7 @@ async def deploy_file(file: UploadFile = File(...), path: str = "", restart: boo
     target = os.path.join(DEPLOY_ROOT, path)
     content = await file.read()
     open(target, "wb").write(content)
-    if restart: subprocess.Popen(["sudo","systemctl","restart","waypoint"])
+    if restart: subprocess.Popen(["sudo","systemctl","restart","traveldex"])
     return {"ok": True, "path": path, "bytes": len(content)}
 
 from fastapi.responses import FileResponse
