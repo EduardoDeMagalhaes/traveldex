@@ -129,6 +129,44 @@ from fastapi.responses import FileResponse
 
 static_dir = os.path.join(os.path.dirname(__file__), "..", "static")
 
+# ── PUBLIC LANDING / APP ROUTING ────────────────────────────────────────────
+# Logged-out visitors and crawlers get the marketing landing page at "/";
+# an authenticated session gets the app. /login and /register always go to
+# the app (which opens the matching auth panel client-side).
+from app.routers.auth import COOKIE_NAME, decode_session
+
+@app.get("/", include_in_schema=False)
+async def root_router(request: Request):
+    token = request.cookies.get(COOKIE_NAME)
+    user_id = decode_session(token) if token else None
+    if user_id:
+        return FileResponse(os.path.join(static_dir, "index.html"))
+    return FileResponse(os.path.join(static_dir, "landing.html"))
+
+@app.get("/login", include_in_schema=False)
+async def login_route():
+    return FileResponse(os.path.join(static_dir, "index.html"))
+
+@app.get("/register", include_in_schema=False)
+async def register_route():
+    return FileResponse(os.path.join(static_dir, "index.html"))
+
+@app.get("/privacy", include_in_schema=False)
+async def privacy_route():
+    return FileResponse(os.path.join(static_dir, "privacy.html"))
+
+@app.get("/terms", include_in_schema=False)
+async def terms_route():
+    return FileResponse(os.path.join(static_dir, "terms.html"))
+
+@app.get("/cookies", include_in_schema=False)
+async def cookies_route():
+    return FileResponse(os.path.join(static_dir, "cookies.html"))
+
+@app.get("/imprint", include_in_schema=False)
+async def imprint_route():
+    return FileResponse(os.path.join(static_dir, "imprint.html"))
+
 # Add middleware to prevent HTML caching
 @app.middleware("http")
 async def no_cache_html(request, call_next):
