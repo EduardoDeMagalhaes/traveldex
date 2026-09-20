@@ -102,6 +102,14 @@ tr.userrow:hover td{background:var(--paper2)}
       <tbody id="emailsBody"></tbody>
     </table>
   </div>
+
+  <div class="section" id="activitySection">
+    <h2>Activity log <span style="font-weight:400;color:var(--ink3);font-size:12px">— logins, resets, admin actions</span></h2>
+    <table>
+      <thead><tr><th>Time</th><th>Action</th><th>Actor</th><th>Target</th><th>Detail</th></tr></thead>
+      <tbody id="activityBody"></tbody>
+    </table>
+  </div>
 </div>
 
 <div id="modalBack" onclick="if(event.target===this) closeModal()">
@@ -128,12 +136,25 @@ async function boot() {
   }
   document.getElementById('gate').style.display = 'none';
   document.getElementById('app').style.display = 'block';
-  loadStats(); loadUsers(); loadEmails();
+  loadStats(); loadUsers(); loadEmails(); loadActivity();
+}
+
+async function loadActivity() {
+  const rows = await api('/api/admin/audit-log?limit=100');
+  document.getElementById('activityBody').innerHTML = rows.map(e => `
+    <tr>
+      <td class="mono">${fmtDate(e.created_at)}</td>
+      <td>${esc(e.action)}</td>
+      <td class="mono">${esc(e.actor_email || '—')}</td>
+      <td class="mono">${esc(e.target_email || '—')}</td>
+      <td>${esc(e.detail || '')}</td>
+    </tr>`).join('');
 }
 
 const SECTION_FOR_STAT = {
   'Users':'usersSection', 'Verified':'usersSection', 'Disabled':'usersSection',
   'Emails (24h)':'emailsSection', 'Failed parses (24h)':'emailsSection',
+  'Activity (24h)':'activitySection',
 };
 let usersById = {};
 
@@ -149,6 +170,7 @@ async function loadStats() {
   const items = [
     ['Users', s.users_total], ['Verified', s.users_verified], ['Disabled', s.users_disabled],
     ['Trips', s.trips_total], ['Emails (24h)', s.emails_24h], ['Failed parses (24h)', s.emails_failed_24h],
+    ['Activity (24h)', s.activity_24h],
   ];
   document.getElementById('stats').innerHTML = items.map(([l,n]) =>
     `<div class="stat" data-label="${l}"><div class="n">${n}</div><div class="l">${l}</div></div>`).join('');
@@ -208,14 +230,14 @@ function closeModal() {
   document.getElementById('modalBack').classList.remove('open');
 }
 
-async function verifyUser(id)  { await api(`/api/admin/users/${id}/verify`, {method:'POST'}); await loadUsers(); loadStats(); openUser(id); }
-async function disableUser(id) { await api(`/api/admin/users/${id}/disable`, {method:'POST'}); await loadUsers(); loadStats(); openUser(id); }
-async function enableUser(id)  { await api(`/api/admin/users/${id}/enable`, {method:'POST'}); await loadUsers(); loadStats(); openUser(id); }
+async function verifyUser(id)  { await api(`/api/admin/users/${id}/verify`, {method:'POST'}); await loadUsers(); loadStats(); loadActivity(); openUser(id); }
+async function disableUser(id) { await api(`/api/admin/users/${id}/disable`, {method:'POST'}); await loadUsers(); loadStats(); loadActivity(); openUser(id); }
+async function enableUser(id)  { await api(`/api/admin/users/${id}/enable`, {method:'POST'}); await loadUsers(); loadStats(); loadActivity(); openUser(id); }
 async function deleteUser(id, email) {
   if (!confirm(`Delete ${email} and all their trips, segments and inbound emails? This can't be undone.`)) return;
   await api(`/api/admin/users/${id}`, {method:'DELETE'});
   closeModal();
-  loadUsers(); loadStats();
+  loadUsers(); loadStats(); loadActivity();
 }
 async function resetLink(id, email) {
   const box = document.getElementById(`link-${id}`);
@@ -223,6 +245,7 @@ async function resetLink(id, email) {
   try {
     await api(`/api/admin/users/${id}/reset-link`, {method:'POST'});
     box.innerHTML = `<div class="linkbox">Reset email sent to ${esc(email)} (valid 1h)</div>`;
+    loadActivity();
   } catch (e) {
     box.innerHTML = `<div class="linkbox">Failed to send: ${esc(e.message || e)}</div>`;
   }

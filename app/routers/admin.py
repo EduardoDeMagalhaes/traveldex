@@ -9,6 +9,7 @@ from datetime import datetime, timezone, timedelta
 
 from app.database import get_db
 from app.routers.deps import get_current_user
+from app.audit import log_event
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
 
@@ -36,6 +37,7 @@ async def stats(admin=Depends(require_admin), db: Session = Depends(get_db)):
             "SELECT COUNT(*) FROM raw_emails WHERE received_at >= :s AND parse_status NOT IN ('parsed','ok','success')",
             {"s": since_24h}
         ),
+        "activity_24h":       count("SELECT COUNT(*) FROM audit_log WHERE created_at >= :s", {"s": since_24h}),
     }
 
 
@@ -66,28 +68,34 @@ async def list_users(q: str = "", admin=Depends(require_admin), db: Session = De
 
 @router.post("/users/{user_id}/verify")
 async def verify_user(user_id: str, admin=Depends(require_admin), db: Session = Depends(get_db)):
-    r = db.execute(text("UPDATE users SET is_verified=1 WHERE id=:id"), {"id": user_id})
-    db.commit()
-    if r.rowcount == 0:
+    row = db.execute(text("SELECT email FROM users WHERE id=:id"), {"id": user_id}).mappings().fetchone()
+    if not row:
         raise HTTPException(404, "User not found")
+    db.execute(text("UPDATE users SET is_verified=1 WHERE id=:id"), {"id": user_id})
+    db.commit()
+    log_event(db, "admin_verify_user", actor_email=admin["email"], target_email=row["email"])
     return {"ok": True}
 
 
 @router.post("/users/{user_id}/disable")
 async def disable_user(user_id: str, admin=Depends(require_admin), db: Session = Depends(get_db)):
-    r = db.execute(text("UPDATE users SET is_disabled=1 WHERE id=:id"), {"id": user_id})
-    db.commit()
-    if r.rowcount == 0:
+    row = db.execute(text("SELECT email FROM users WHERE id=:id"), {"id": user_id}).mappings().fetchone()
+    if not row:
         raise HTTPException(404, "User not found")
+    db.execute(text("UPDATE users SET is_disabled=1 WHERE id=:id"), {"id": user_id})
+    db.commit()
+    log_event(db, "admin_disable_user", actor_email=admin["email"], target_email=row["email"])
     return {"ok": True}
 
 
 @router.post("/users/{user_id}/enable")
 async def enable_user(user_id: str, admin=Depends(require_admin), db: Session = Depends(get_db)):
-    r = db.execute(text("UPDATE users SET is_disabled=0 WHERE id=:id"), {"id": user_id})
-    db.commit()
-    if r.rowcount == 0:
+    row = db.execute(text("SELECT email FROM users WHERE id=:id"), {"id": user_id}).mappings().fetchone()
+    if not row:
         raise HTTPException(404, "User not found")
+    db.execute(text("UPDATE users SET is_disabled=0 WHERE id=:id"), {"id": user_id})
+    db.commit()
+    log_event(db, "admin_enable_user", actor_email=admin["email"], target_email=row["email"])
     return {"ok": True}
 
 
@@ -95,7 +103,7 @@ async def enable_user(user_id: str, admin=Depends(require_admin), db: Session = 
 async def delete_user(user_id: str, admin=Depends(require_admin), db: Session = Depends(get_db)):
     if user_id == admin["id"]:
         raise HTTPException(400, "Cannot delete your own account from here")
-    row = db.execute(text("SELECT id FROM users WHERE id=:id"), {"id": user_id}).fetchone()
+    row = db.execute(text("SELECT id, email FROM users WHERE id=:id"), {"id": user_id}).mappings().fetchone()
     if not row:
         raise HTTPException(404, "User not found")
     trip_ids = [r[0] for r in db.execute(text("SELECT id FROM trips WHERE user_id=:id"), {"id": user_id}).fetchall()]
@@ -106,6 +114,8 @@ async def delete_user(user_id: str, admin=Depends(require_admin), db: Session = 
     db.execute(text("DELETE FROM email_tokens WHERE user_id=:id"), {"id": user_id})
     db.execute(text("DELETE FROM users WHERE id=:id"), {"id": user_id})
     db.commit()
+    log_event(db, "admin_delete_user", actor_email=admin["email"], target_email=row["email"],
+              detail=f"{len(trip_ids)} trip(s) removed")
     return {"ok": True}
 
 
@@ -129,6 +139,7 @@ async def create_reset_link(user_id: str, admin=Depends(require_admin), db: Sess
     db.execute(text("UPDATE email_tokens SET expires_at=:exp WHERE token=:tok"), {"exp": expires, "tok": token})
     db.commit()
     send_reset_email(row["email"], row["username"], token)
+    log_event(db, "admin_send_reset_email", actor_email=admin["email"], target_email=row["email"])
     return {"ok": True, "email": row["email"]}
 
 
@@ -141,4 +152,15 @@ async def raw_emails(failed_only: bool = False, admin=Depends(require_admin), db
         sql += " WHERE parse_status NOT IN ('parsed','ok','success')"
     sql += " ORDER BY received_at DESC LIMIT 100"
     rows = db.execute(text(sql)).mappings().all()
+    return [dict(r) for r in rows]
+
+
+@router.get("/audit-log")
+async def audit_log_list(limit: int = 100, admin=Depends(require_admin), db: Session = Depends(get_db)):
+    limit = max(1, min(limit, 500))
+    rows = db.execute(
+        text("""SELECT created_at, actor_email, action, target_email, detail
+                 FROM audit_log ORDER BY created_at DESC LIMIT :lim"""),
+        {"lim": limit}
+    ).mappings().all()
     return [dict(r) for r in rows]

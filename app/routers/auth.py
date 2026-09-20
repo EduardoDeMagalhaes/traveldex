@@ -13,6 +13,7 @@ import uuid, bcrypt, os
 
 from app.database import get_db
 from app.routers.email_templates import _email_template, send_verification_email, send_reset_email
+from app.audit import log_event
 from sqlalchemy import text
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
@@ -88,6 +89,7 @@ async def register(body: RegisterRequest, db: Session = Depends(get_db)):
     # Send verification email
     token = create_token(db, user_id, "verify")
     send_verification_email(body.email, username, token)
+    log_event(db, "register", target_email=body.email)
 
     return {"ok": True, "message": "Account created — check your email to confirm."}
 
@@ -113,6 +115,8 @@ async def verify_email(token: str, db: Session = Depends(get_db)):
     db.execute(text("UPDATE email_tokens SET used_at=:now WHERE id=:id"), {"now": now, "id": row["id"]})
     db.execute(text("UPDATE users SET is_verified=1, updated_at=:now WHERE id=:uid"), {"now": now, "uid": row["user_id"]})
     db.commit()
+    verified_user = db.execute(text("SELECT email FROM users WHERE id=:id"), {"id": row["user_id"]}).mappings().fetchone()
+    log_event(db, "email_verified", target_email=verified_user["email"] if verified_user else None)
 
     return _verify_page("Email confirmed ✦", "Your account is active. You can now log in to Traveldex.", success=True)
 
@@ -170,12 +174,16 @@ async def login(body: LoginRequest, response: Response, db: Session = Depends(ge
     ).mappings().fetchone()
 
     if not row:
+        log_event(db, "login_failed", target_email=body.email, detail="no such account")
         raise HTTPException(401, "Invalid email or password")
     if not bcrypt.checkpw(body.password.encode(), row["password_hash"].encode()):
+        log_event(db, "login_failed", target_email=body.email, detail="wrong password")
         raise HTTPException(401, "Invalid email or password")
     if not row["is_verified"]:
+        log_event(db, "login_failed", target_email=body.email, detail="unverified")
         raise HTTPException(403, "Please verify your email address before logging in")
     if row["is_disabled"]:
+        log_event(db, "login_failed", target_email=body.email, detail="disabled")
         raise HTTPException(403, "This account has been disabled")
 
     now_iso = datetime.now(timezone.utc).isoformat()
@@ -184,6 +192,7 @@ async def login(body: LoginRequest, response: Response, db: Session = Depends(ge
         {"now": now_iso, "id": row["id"]}
     )
     db.commit()
+    log_event(db, "login", actor_email=row["email"])
 
     token = make_session(row["id"])
     response.set_cookie(
@@ -316,6 +325,7 @@ async def forgot_password(body: ForgotRequest, db: Session = Depends(get_db)):
         )
         db.commit()
         send_reset_email(row["email"], row["username"], token)
+        log_event(db, "password_reset_requested", target_email=row["email"])
 
     return {"ok": True, "message": "If that email is registered, a reset link has been sent."}
 
@@ -362,6 +372,8 @@ async def reset_password(body: ResetRequest, db: Session = Depends(get_db)):
         {"now": now, "id": row["id"]}
     )
     db.commit()
+    reset_user = db.execute(text("SELECT email FROM users WHERE id=:id"), {"id": row["user_id"]}).mappings().fetchone()
+    log_event(db, "password_reset_completed", target_email=reset_user["email"] if reset_user else None)
 
     return {"ok": True, "message": "Password updated — you can now log in."}
 
