@@ -21,7 +21,7 @@ import traceback
 import io
 
 # ── Config ───────────────────────────────────────────────────────────────────
-API_URL   = "http://localhost:8000/api/emails/ingest"
+API_URL   = "http://localhost:8001/api/emails/ingest"
 API_TOKEN = "d5f9e9b215da795ef927a399c3eba355"
 LOG_FILE  = "/var/log/traveldex-email.log"
 VENV_SITE = "/home/eduardo/traveldex-test/venv/lib/python3.12/site-packages"
