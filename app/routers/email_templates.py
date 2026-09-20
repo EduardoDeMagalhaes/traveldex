@@ -220,7 +220,7 @@ def send_assignment_email(to: str, subject: str, segments_data: list, trips_and_
         msg["Subject"] = reply_subject
         msg["From"]    = f"Traveldex <{FROM_EMAIL}>"
         msg["To"]      = to
-        msg["Reply-To"] = "Traveldex <traveldex@emdm.ch>"
+        msg["Reply-To"] = "Traveldex <add@traveldex.ch>"
         msg.attach(MIMEText(plain, "plain"))
         msg.attach(MIMEText(html,  "html"))
         with smtplib.SMTP("localhost") as sv:
@@ -340,7 +340,7 @@ def send_ingest_reply(to: str, status: str, subject: str,
         msg["Subject"] = reply_subject
         msg["From"]    = f"Traveldex <{FROM_EMAIL}>"
         msg["To"]      = to
-        msg["Reply-To"] = "Traveldex <traveldex@emdm.ch>"
+        msg["Reply-To"] = "Traveldex <add@traveldex.ch>"
         msg.attach(MIMEText(plain, "plain"))
         msg.attach(MIMEText(html, "html"))
         with smtplib.SMTP("localhost") as s:
@@ -363,7 +363,7 @@ def send_unregistered_reply(to: str):
         f"There are two ways to fix this:\n"
         f"1. Create a new Traveldex account using this email address:\n   {register_url}\n\n"
         f"2. Already have an account? Add {to} as a source email in your Profile:\n   {profile_url}\n\n"
-        f"Once set up, forward your travel confirmation emails to traveldex@emdm.ch "
+        f"Once set up, forward your travel confirmation emails to add@traveldex.ch "
         f"and we'll build your itinerary automatically.\n\n"
         f"— Traveldex"
     )
@@ -385,7 +385,7 @@ def send_unregistered_reply(to: str):
         body_html=body_html,
         cta_url=register_url,
         cta_label="Create your account",
-        footnote="You're receiving this because someone forwarded a travel confirmation from this address to traveldex@emdm.ch."
+        footnote="You're receiving this because someone forwarded a travel confirmation from this address to add@traveldex.ch."
     )
     try:
         msg = MIMEMultipart("alternative")
