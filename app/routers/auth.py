@@ -9,6 +9,7 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from sqlalchemy.orm import Session
 from pydantic import BaseModel, EmailStr
 from datetime import datetime, timezone, timedelta
+from typing import Optional
 import uuid, bcrypt, os
 
 from app.database import get_db
@@ -21,6 +22,7 @@ router = APIRouter(prefix="/api/auth", tags=["auth"])
 FRONTEND_URL = os.getenv("FRONTEND_URL", "https://test.traveldex.emdm.ch")
 FROM_EMAIL   = os.getenv("FROM_EMAIL", "trip.helper@emdm.ch")
 TOKEN_EXPIRY_HOURS = 24
+SUPPORTED_LANGUAGES = ("en", "de")  # also used by ProfileUpdate below
 
 
 # ── helpers ────────────────────────────────────────────────────────────────────
@@ -44,6 +46,7 @@ def create_token(db: Session, user_id: str, token_type: str) -> str:
 class RegisterRequest(BaseModel):
     email: EmailStr
     password: str
+    language: Optional[str] = None  # "en" | "de" — browser-detected locale at signup
 
 
 # ── routes ─────────────────────────────────────────────────────────────────────
@@ -75,20 +78,21 @@ async def register(body: RegisterRequest, db: Session = Depends(get_db)):
     now = datetime.now(timezone.utc).isoformat()
     user_id = str(uuid.uuid4())
     pw_hash = bcrypt.hashpw(body.password.encode(), bcrypt.gensalt()).decode()
+    lang = body.language if body.language in SUPPORTED_LANGUAGES else "en"
 
     import random as _random
     _default_avatar = f"/avatars/defaults/{_random.choice(AVATAR_DEFAULTS)}.svg"
 
-    db.execute(text("""INSERT INTO users (id, username, email, password_hash, is_verified, is_admin, avatar_url, created_at, updated_at)
-           VALUES (:id, :username, :email, :pw, 0, 0, :avatar_url, :now, :now)"""),
+    db.execute(text("""INSERT INTO users (id, username, email, password_hash, is_verified, is_admin, avatar_url, language, created_at, updated_at)
+           VALUES (:id, :username, :email, :pw, 0, 0, :avatar_url, :language, :now, :now)"""),
         {"id": user_id, "username": username, "email": body.email, "pw": pw_hash,
-         "avatar_url": _default_avatar, "now": now}
+         "avatar_url": _default_avatar, "language": lang, "now": now}
     )
     db.commit()
 
     # Send verification email
     token = create_token(db, user_id, "verify")
-    send_verification_email(body.email, username, token)
+    send_verification_email(body.email, username, token, lang=lang)
     log_event(db, "register", target_email=body.email)
 
     return {"ok": True, "message": "Account created — check your email to confirm."}
@@ -141,7 +145,6 @@ border-radius:8px;text-decoration:none;font-weight:bold}}</style></head>
 # ── LOGIN / LOGOUT / ME ────────────────────────────────────────────────────────
 
 from fastapi import Response, Cookie
-from typing import Optional
 
 SESSION_SECRET   = os.getenv("SESSION_SECRET", "changeme")
 COOKIE_NAME      = "wp_session"
@@ -231,7 +234,7 @@ async def me(request: Request, db: Session = Depends(get_db)):
         raise HTTPException(401, "Session expired")
 
     row = db.execute(
-        text("SELECT id, username, email, is_admin, home_city, home_airports, avatar_url, has_seen_welcome FROM users WHERE id=:id"),
+        text("SELECT id, username, email, is_admin, home_city, home_airports, avatar_url, has_seen_welcome, language FROM users WHERE id=:id"),
         {"id": user_id}
     ).mappings().fetchone()
     if not row:
@@ -246,6 +249,7 @@ async def me(request: Request, db: Session = Depends(get_db)):
         "home_airports":    row["home_airports"] or "",
         "avatar_url":       row["avatar_url"] or "",
         "has_seen_welcome": bool(row["has_seen_welcome"]),
+        "language":         row["language"] or "en",
     }
 
 
@@ -267,6 +271,7 @@ async def mark_welcome_seen(request: Request, db: Session = Depends(get_db)):
 class ProfileUpdate(BaseModel):
     home_city:     Optional[str] = None
     home_airports: Optional[str] = None  # comma-separated IATAs, max 3
+    language:      Optional[str] = None  # "en" | "de"
 
 @router.patch("/profile")
 async def update_profile(body: ProfileUpdate, request: Request, db: Session = Depends(get_db)):
@@ -290,6 +295,10 @@ async def update_profile(body: ProfileUpdate, request: Request, db: Session = De
         updates["home_city"] = body.home_city.strip()
     if body.home_airports is not None:
         updates["home_airports"] = airports_clean
+    if body.language is not None:
+        if body.language not in SUPPORTED_LANGUAGES:
+            raise HTTPException(400, f"Unsupported language: {body.language}")
+        updates["language"] = body.language
 
     if updates:
         set_clause = ", ".join(f"{k}=:{k}" for k in updates)
@@ -299,7 +308,7 @@ async def update_profile(body: ProfileUpdate, request: Request, db: Session = De
         db.commit()
 
     row = db.execute(
-        text("SELECT id, username, email, is_admin, home_city, home_airports, avatar_url FROM users WHERE id=:id"),
+        text("SELECT id, username, email, is_admin, home_city, home_airports, avatar_url, language FROM users WHERE id=:id"),
         {"id": user_id}
     ).mappings().fetchone()
     return {
@@ -310,6 +319,7 @@ async def update_profile(body: ProfileUpdate, request: Request, db: Session = De
         "home_city":     row["home_city"] or "",
         "home_airports": row["home_airports"] or "",
         "avatar_url":    row["avatar_url"] or "",
+        "language":      row["language"] or "en",
     }
 
 # ── FORGOT / RESET PASSWORD ────────────────────────────────────────────────────
@@ -319,7 +329,7 @@ RESET_EXPIRY_HOURS = 1
 async def forgot_password(body: ForgotRequest, db: Session = Depends(get_db)):
     # Always return same response to avoid user enumeration
     row = db.execute(
-        text("SELECT id, username, email FROM users WHERE email=:email AND is_verified=1"),
+        text("SELECT id, username, email, language FROM users WHERE email=:email AND is_verified=1"),
         {"email": body.email}
     ).mappings().fetchone()
 
@@ -339,7 +349,7 @@ async def forgot_password(body: ForgotRequest, db: Session = Depends(get_db)):
             {"exp": expires, "tok": token}
         )
         db.commit()
-        send_reset_email(row["email"], row["username"], token)
+        send_reset_email(row["email"], row["username"], token, lang=row["language"] or "en")
         log_event(db, "password_reset_requested", target_email=row["email"])
 
     return {"ok": True, "message": "If that email is registered, a reset link has been sent."}

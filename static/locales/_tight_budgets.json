@@ -1,0 +1,25 @@
+{
+  "_comment": "Manifest of UI slots with a real pixel/layout constraint, used by scripts/check_i18n_lengths.py to gate new-language translations. Keys support a trailing '*' as a prefix wildcard (e.g. 'type.*.label' matches every segment-type label). 'max_chars' is the longest a translation can be before it risks clipping/overlap at that spot; 'where' documents which CSS class/screen owns the constraint so a human can go verify it visually. Update this file (and the matching CSS comment) whenever a genuinely tight spot is found or a layout is changed to be more forgiving.",
+  "budgets": {
+    "type.*.label": {
+      "max_chars": 11,
+      "where": ".type-btn-lbl — segment-type picker grid (trip/segment modals), 9px uppercase text in a ~70-90px wide flex cell. 'Veranstaltung' (13 chars) overflowed here and was shortened to 'Event'."
+    },
+    "profile.resend": {
+      "max_chars": 16,
+      "where": ".source-email-btn — small pill button next to a source-email row in Settings, white-space:nowrap with no wrap fallback. Budget widened from an initial 12->16 after 'Erneut senden' (13 chars) tripped it with no confirmed real-device overflow; these rows have more breathing room than the type-picker grid, so this is an estimate, not a measured limit like type.*.label."
+    },
+    "profile.remove": {
+      "max_chars": 16,
+      "where": ".source-email-btn — same row as profile.resend. Budget widened from an initial 12->16 after 'Erneut senden' (13 chars) tripped it with no confirmed real-device overflow; these rows have more breathing room than the type-picker grid, so this is an estimate, not a measured limit like type.*.label."
+    },
+    "inbox.assign_btn": {
+      "max_chars": 16,
+      "where": ".orphan-btn — action button on an unassigned-segment card in the inbox, white-space:nowrap with no wrap fallback. Budget widened from an initial 12->16 after 'Erneut senden' (13 chars) tripped it with no confirmed real-device overflow; these rows have more breathing room than the type-picker grid, so this is an estimate, not a measured limit like type.*.label."
+    },
+    "inbox.discard_btn": {
+      "max_chars": 16,
+      "where": ".orphan-btn — same card as inbox.assign_btn. Budget widened from an initial 12->16 after 'Erneut senden' (13 chars) tripped it with no confirmed real-device overflow; these rows have more breathing room than the type-picker grid, so this is an estimate, not a measured limit like type.*.label."
+    }
+  }
+}

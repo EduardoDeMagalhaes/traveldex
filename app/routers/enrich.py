@@ -425,7 +425,7 @@ async def _enrich_flight(seg: Segment) -> dict:
 
     base = {k: None for k in [
         "terminal_departure","terminal_arrival","gate","gate_arrival",
-        "boarding_time","baggage_claim","delay_minutes","aircraft",
+        "boarding_time","baggage_claim","delay_minutes","aircraft","aircraft_reg",
         "cabin_class","fare_type","seat","baggage_allowance","ticket_number",
         "payment_card","checkin_time","checkout_time","address","phone",
         "platform_arrival","platform_departure","room_type","rate_plan",
@@ -517,6 +517,7 @@ async def _enrich_flight(seg: Segment) -> dict:
                         "flight_iata":        flight_iata,
                         "flight_number":      flight_iata,
                         "aircraft":           ac.get("model") or ac.get("iata") or None,
+                        "aircraft_reg":       ac.get("reg") or ac.get("registration") or None,
                         "airline":            (f.get("airline") or {}).get("name"),
                         "terminal_departure": dep_term,
                         "terminal_arrival":   arr_term,
@@ -615,13 +616,66 @@ async def _enrich_generic_location(seg: Segment) -> dict:
         "lon":           best.get("lon"),
     }
 
+async def _attach_flight_goodies(data: dict, seg: Segment) -> dict:
+    """
+    Attach airline reference info (website/phone/check-in URL/app links) and
+    compute check_in_opens_at / check_in_closes_at / boarding_starts_at /
+    gate_closes_at for this flight, from the shared iatadb.airlines directory.
+    Queues background enrichment when the airline is unknown or its data is
+    stale; never raises, never blocks on the enrichment itself.
+    """
+    flight_iata = (data.get("flight_iata") or "").strip().upper()
+    airline_code = flight_iata[:2] if len(flight_iata) >= 3 else None
+    if not airline_code:
+        return data
+    try:
+        from starlette.concurrency import run_in_threadpool
+        from app.services import airline_directory as _ad
+        row = await run_in_threadpool(_ad.get_airline, airline_code)
+        if row and _ad.needs_enrichment(row):
+            import asyncio as _aio
+            _aio.create_task(run_in_threadpool(_ad.enrich_airline, airline_code))
+        if not row:
+            return data
+        data["airline_info"] = {
+            "iata_code":       row.get("iata_code"),
+            "name":            row.get("name"),
+            "website":         row.get("website"),
+            "phone":           row.get("phone"),
+            "checkin_url":     row.get("checkin_url"),
+            "app_ios_url":     row.get("app_ios_url"),
+            "app_android_url": row.get("app_android_url"),
+            "data_source":     row.get("data_source"),
+        }
+        dep_str = seg.departs_at
+        if dep_str:
+            try:
+                from datetime import datetime as _dt2, timedelta as _td2
+                dep_dt = _dt2.fromisoformat(dep_str[:19])
+                if row.get("checkin_opens_hours") is not None:
+                    data["check_in_opens_at"] = (dep_dt - _td2(hours=row["checkin_opens_hours"])).isoformat()
+                if row.get("checkin_closes_minutes") is not None:
+                    data["check_in_closes_at"] = (dep_dt - _td2(minutes=row["checkin_closes_minutes"])).isoformat()
+                if row.get("boarding_starts_minutes") is not None:
+                    data["boarding_starts_at"] = (dep_dt - _td2(minutes=row["boarding_starts_minutes"])).isoformat()
+                if row.get("gate_closes_minutes") is not None:
+                    data["gate_closes_at"] = (dep_dt - _td2(minutes=row["gate_closes_minutes"])).isoformat()
+            except Exception:
+                pass
+    except Exception as _e:
+        import logging as _log
+        _log.getLogger("traveldex").warning(f"_attach_flight_goodies error for {airline_code}: {_e}")
+    return data
+
+
 async def _enrich_segment(seg: Segment) -> dict:
     if seg.type == "train":
         return await _enrich_train(seg)
     if seg.type == "hotel":
         return await _enrich_hotel(seg)
     if seg.type == "flight":
-        return await _enrich_flight(seg)
+        result = await _enrich_flight(seg)
+        return await _attach_flight_goodies(result, seg)
     if seg.type in ("taxi", "car"):
         return {"enrich_status": "skipped", "enrich_reason": f"type '{seg.type}' not supported yet"}
     # event, meeting, appointment, activity, other, and any user-defined custom type

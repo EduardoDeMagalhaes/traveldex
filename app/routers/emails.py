@@ -53,14 +53,14 @@ def lookup_user_by_email(db, sender_email: str):
     clean = _extract_email(sender_email)
     # Check primary account email
     row = db.execute(
-        text("SELECT id, username, email, home_city, home_airports FROM users WHERE LOWER(email)=:email AND is_verified=1"),
+        text("SELECT id, username, email, home_city, home_airports, language FROM users WHERE LOWER(email)=:email AND is_verified=1"),
         {"email": clean}
     ).mappings().fetchone()
     if row:
         return dict(row)
     # Check confirmed source emails
     src = db.execute(
-        text("""SELECT u.id, u.username, u.email, u.home_city, u.home_airports
+        text("""SELECT u.id, u.username, u.email, u.home_city, u.home_airports, u.language
                 FROM user_source_emails se
                 JOIN users u ON se.user_id = u.id
                 WHERE LOWER(se.email)=:email AND se.status='confirmed' AND u.is_verified=1"""),
@@ -296,7 +296,23 @@ def save_orphan_segments(db, raw_email, segments_data: list, user_id: str, trips
     db.commit()
     return tokens
 
-def create_trip_from_segments(db, segments: list, user_id: str):
+# Month abbreviations for trip auto-naming ("Palermo · Jul 2026"). Python's
+# strftime("%b") depends on the process-wide C locale, which is a single
+# global setting shared by every concurrent request — not safe or even
+# possible to switch per-request in an async server — and it defaulted to
+# English abbreviations for every language, which happened to look close
+# enough to German's to go unnoticed. This table sidesteps locale() entirely.
+MONTH_ABBREV = {
+    "en": ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"],
+    "de": ["Jan","Feb","Mär","Apr","Mai","Jun","Jul","Aug","Sep","Okt","Nov","Dez"],
+}
+
+def _month_abbrev(dt_obj, lang: str) -> str:
+    months = MONTH_ABBREV.get(lang) or MONTH_ABBREV["en"]
+    return f"{months[dt_obj.month - 1]} {dt_obj.year}"
+
+
+def create_trip_from_segments(db, segments: list, user_id: str, lang: str = "en"):
     """
     Auto-create a trip from parsed segments when none exists.
     Names the trip after the primary destination + month.
@@ -361,11 +377,11 @@ def create_trip_from_segments(db, segments: list, user_id: str):
     # Trip name: "Palermo · Jul 2026" or just "Trip · Jul 2026"
     if start_date:
         try:
-            month_str = _dt.fromisoformat(start_date).strftime("%b %Y")
+            month_str = _month_abbrev(_dt.fromisoformat(start_date), lang)
         except Exception:
             month_str = start_date[:7]
     else:
-        month_str = _dt.now(_tz.utc).strftime("%b %Y")
+        month_str = _month_abbrev(_dt.now(_tz.utc), lang)
 
     trip_name = f"{primary_dest} · {month_str}" if primary_dest else f"Trip · {month_str}"
     trip_id = str(_uuid.uuid4())
@@ -508,7 +524,8 @@ def resolve_assignment(token: str, db: Session = Depends(get_db)):
             f"SELECT * FROM segments WHERE id IN ({','.join([repr(i) for i in seg_ids])})"
         )).mappings().fetchall()
         seg_list = [dict(s) for s in segs]
-        trip_obj = create_trip_from_segments(db, seg_list, user_id=row["user_id"])
+        owner = db.execute(_text("SELECT language FROM users WHERE id=:id"), {"id": row["user_id"]}).mappings().fetchone()
+        trip_obj = create_trip_from_segments(db, seg_list, user_id=row["user_id"], lang=(owner["language"] if owner else None) or "en")
         trip_id  = trip_obj.id
     else:
         trip_obj = db.query(Trip).filter(Trip.id == trip_id).first()
@@ -570,11 +587,11 @@ def ingest_email(body: IngestRequest, bg: BackgroundTasks, db: Session = Depends
         segments_data = call_gpt(body.subject, body.body_text)
     except Exception as e:
         raw.parse_status = "failed"; db.commit()
-        send_ingest_reply(sender_clean, "failed", body.subject)
+        send_ingest_reply(sender_clean, "failed", body.subject, lang=user.get("language") or "en")
         return IngestResponse(ok=False, message_id=body.message_id, parse_status="failed", error=str(e))
     if not segments_data:
         raw.parse_status = "no_segments"; db.commit()
-        send_ingest_reply(sender_clean, "no_segments", body.subject)
+        send_ingest_reply(sender_clean, "no_segments", body.subject, lang=user.get("language") or "en")
         return IngestResponse(ok=True, message_id=body.message_id, parse_status="no_segments", segments_created=0)
     trip_id = body.trip_id
     if not trip_id:
@@ -595,11 +612,12 @@ def ingest_email(body: IngestRequest, bg: BackgroundTasks, db: Session = Depends
                 subject=body.subject,
                 segments_data=segments_data,
                 trips_and_tokens=tokens,
+                lang=user.get("language") or "en",
             )
             return IngestResponse(ok=True, message_id=body.message_id,
                                   parse_status="pending_assignment", segments_created=0)
         # No close trips — auto-create
-        new_trip = create_trip_from_segments(db, segments_data, user_id=user["id"])
+        new_trip = create_trip_from_segments(db, segments_data, user_id=user["id"], lang=user.get("language") or "en")
         trip_id = new_trip.id
         trip_created = True
     raw.trip_id = trip_id
@@ -619,6 +637,7 @@ def ingest_email(body: IngestRequest, bg: BackgroundTasks, db: Session = Depends
         segments_data=segments_data,
         trip_name=trip_obj.name if trip_obj else None,
         trip_created=trip_created,
+        lang=user.get("language") or "en",
     )
     return IngestResponse(ok=True, message_id=body.message_id, trip_id=trip_id, segments_created=created)
 
@@ -694,7 +713,12 @@ def get_review_emails(db: Session = Depends(get_db), user: dict = Depends(get_cu
 
 
 def _last(s): return s.strip().split()[-1] if s and s.strip() else None
-def _dt(s): return s if s and "T" in str(s) else (s if s else None)
+# NB: do NOT name this helper "_dt" — that name is the module-level
+# `from datetime import datetime as _dt` import (see top of file), used by
+# create_trip_from_segments() and others for _dt.now()/_dt.fromisoformat().
+# A same-named function here at module scope overwrites that import for the
+# rest of the module and breaks every one of those calls at runtime.
+def _norm_dt(s): return s if s and "T" in str(s) else (s if s else None)
 
 def normalise_segments(raw):
     out = []
@@ -704,9 +728,9 @@ def normalise_segments(raw):
         n["destination"] = s.get("destination") or _last(s.get("arrival_airport", ""))
         n["carrier"] = s.get("carrier") or s.get("airline") or s.get("flight_number")
         n["flight_iata"] = s.get("flight_iata") or s.get("flight_number")
-        n["departs_at"] = _dt(s.get("departs_at") or s.get("departure_time"))
+        n["departs_at"] = _norm_dt(s.get("departs_at") or s.get("departure_time"))
         n["departs_tz"] = s.get("departs_tz") or s.get("departure_timezone")
-        n["arrives_at"] = _dt(s.get("arrives_at") or s.get("arrival_time"))
+        n["arrives_at"] = _norm_dt(s.get("arrives_at") or s.get("arrival_time"))
         n["arrives_tz"] = s.get("arrives_tz") or s.get("arrival_timezone")
         n["confirmation_ref"] = s.get("confirmation_ref") or s.get("reference") or s.get("booking_ref")
         out.append(n)
@@ -813,6 +837,7 @@ async def upload_pdf(
         subject=f"PDF upload: {file.filename}",
         segments_data=segments_data,
         trip_name=trip_obj.name if trip_obj else None,
+        lang=user.get("language") or "en",
     )
 
     return IngestResponse(ok=True, message_id=message_id, trip_id=trip_id, segments_created=created)

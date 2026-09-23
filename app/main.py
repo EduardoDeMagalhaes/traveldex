@@ -18,6 +18,7 @@ from app.routers import source_emails
 from app.routers import feedback
 from app.routers import custom_types
 from app.routers import admin
+from app.routers import airlines
 
 Base.metadata.create_all(bind=engine)
 
@@ -115,6 +116,7 @@ app.include_router(source_emails.router)
 app.include_router(feedback.router)
 app.include_router(custom_types.router)
 app.include_router(admin.router)
+app.include_router(airlines.router)
 logger.info("%d routers registered", len(app.routes))
 
 @app.get("/health")
@@ -193,12 +195,24 @@ async def imprint_route():
 async def admin_route():
     return FileResponse(os.path.join(static_dir, "admin.html"))
 
-# Add middleware to prevent HTML caching
+# Add middleware to prevent HTML (and locale/i18n-script) caching.
+# Browsers apply heuristic caching to plain static files with no explicit
+# Cache-Control header (Safari/iOS especially can hold onto them for a
+# long time), which previously let stale copies of /locales/*.json and
+# /js/i18n.js linger client-side after a deploy added new translation
+# keys -- showing raw "nav.foo" keys instead of resolved text. Force
+# revalidation on every request for these too so a deploy always shows up.
 @app.middleware("http")
 async def no_cache_html(request, call_next):
     response = await call_next(request)
     path = request.url.path
-    if path in ("/", "/index.html") or path.startswith("/trip/") or path.endswith(".html"):
+    if (
+        path in ("/", "/index.html")
+        or path.startswith("/trip/")
+        or path.endswith(".html")
+        or path.startswith("/locales/")
+        or path.startswith("/js/")
+    ):
         response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate"
         response.headers["Pragma"]        = "no-cache"
         response.headers["Expires"]       = "0"

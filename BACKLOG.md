@@ -166,3 +166,69 @@ Next free: **ERR16**
 - Calendar opens pre-scrolled to today's date for quick selection
 - User taps a day → fills the field, no typing needed
 - Currently fields accept DD.MM.YYYY text input — picker should complement, not replace
+
+### 26. Airline goodies — website, phone, check-in & boarding, app link 🔶 BUILT ON TEST, awaiting approval to promote (2026-09-21)
+- Shared `iatadb.airlines` (Postgres, used across emdm.ch apps) extended with: website, phone,
+  checkin_url, checkin_opens_hours, checkin_closes_minutes, boarding_starts_minutes,
+  gate_closes_minutes, app_ios_url, app_android_url, app_scheme, data_source, enrich_status,
+  enrich_notes, last_verified_at. Migration at
+  `/opt/emdm/admin/docs/migrations/iatadb/001_airline_goodies.sql`.
+- ~83 major/relevant carriers hand-curated (`app/scripts/seed_airline_goodies.py`) — also
+  corrected ~20 stale carrier names in the underlying npow/airline-codes dataset (reused IATA
+  codes from defunct carriers, e.g. G3 was showing a defunct "City Connexion Airlines" instead
+  of GOL). Worth re-running `fix_names()` against the source data periodically.
+- Unknown/stale airlines auto-fill in the background via OpenAI web_search
+  (`app/services/airline_directory.py`) the first time a segment references them — never blocks
+  the request. Daily sweep timer (`traveldex-test-airline-sweep.timer`, 8/day) re-verifies stale
+  rows and works through the long tail of the ~1000 uncurated codes over time.
+  **Before promoting to live: move this timer to the live app's script path instead of
+  duplicating it — iatadb.airlines is shared, running both would double the OpenAI spend.**
+- New `GET /api/airlines/{iata}` and `GET /api/airlines?search=` endpoints.
+- Flight enrichment (`_attach_flight_goodies` in enrich.py) now also captures aircraft tail
+  number (registration) from AeroDataBox when available, and computes
+  check_in_opens_at / check_in_closes_at / boarding_starts_at / gate_closes_at from the
+  airline's policy + the segment's own departure time.
+- Boarding/gate times are a **policy-based estimate** (typical minutes-before-departure per
+  airline), not a live gate-system feed — no public API exposes real boarding-call times.
+  Labeled "(estimated, not live)" in the UI so it's never mistaken for real-time.
+- Flight details modal: Check-in button (opens the airline's check-in page; relies on the
+  airline's own universal link registration to jump into their app if installed — no fragile
+  iframe/scheme-sniffing hack), airline website/phone, tail number, boarding estimate.
+- Push notifications ("check in now", "time for your next segment") deliberately NOT built here
+  — Eduardo confirmed those belong to the native iOS app being built in parallel. This work
+  gives that app (or anything else) the data to schedule those pushes from, via the API above.
+
+### 27. Airline goodies — delay-aware timing + airport-level overrides
+- **Gap (flagged by Eduardo 2026-09-21):** `_attach_flight_goodies()` computes
+  check_in_opens_at / check_in_closes_at / boarding_starts_at / gate_closes_at purely from the
+  segment's *scheduled* departs_at. Meanwhile the same enrichment pass already fetches
+  `delay_minutes` from AeroDataBox/AviationStack a few lines earlier in enrich.py -- it's just not
+  applied. Net effect: a delayed flight still shows check-in/boarding countdowns as if departure
+  were on time, which is actively wrong, not just an estimate.
+  - Fix: once `delay_minutes` is known (or a live `estimated_departure` from the flight enrichment
+    is available), recompute the four *_at fields off the estimated departure time instead of the
+    scheduled one, and label the times "(adjusted for delay)" in the UI when they differ from the
+    schedule-based estimate.
+  - Also needs a policy call: gate/boarding times sometimes do NOT slide 1:1 with a delay (short
+    delays can still board near-on-time if the aircraft's already at the gate) -- flag as
+    "adjusted" rather than claiming precision.
+- **Gap (flagged by Eduardo 2026-09-21):** checkin_opens_hours / boarding_starts_minutes /
+  gate_closes_minutes are stored per-AIRLINE (`iatadb.airlines`), not per-airport. Boarding/gate
+  timing is often airport-driven in reality (security lines, customs/preclearance, terminal walk
+  distance -- a Swiss domestic hop and a US preclearance airport can have very different gate-close
+  buffers on the same airline). Airline-level is a reasonable default/majority case but will be
+  wrong at specific airports.
+  - Possible fix: add an optional `airline_airport_overrides` table (iata_code, airport_iata,
+    same policy columns) that the enrichment/read path checks first, falling back to the
+    airline-level row when no override exists. Populate opportunistically (auto-enrichment could
+    ask "for airline X at airport Y specifically" when web search surfaces airport-specific info)
+    rather than trying to hand-curate the full matrix up front.
+- **Research (2026-09-21):** No API publishes airport-specific gate-close/boarding-start minutes
+  (same gap as airline check-in policy -- nobody productizes it). Two real options found instead:
+  - **minimumconnectiontime.com/api** -- free, no key, 8,000+ airports, `GET /api/airport/{IATA}`.
+    Gives domestic/international/interline MCT buffer minutes + terminal/connection notes per
+    airport. Verified live against ZRH. Not exactly "gate closes N min before departure" but a
+    solid proxy for airport complexity -- good fit for the airline_airport_overrides idea above,
+    and directly useful for a tight-connection warning feature if we ever want one.
+  - **tsawaittimes.com/api** -- free, real-time security wait times, US airports only. Low value
+    for Eduardo's mostly-EU/Swiss travel; noted for completeness.

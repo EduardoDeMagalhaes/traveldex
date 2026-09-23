@@ -1,8 +1,14 @@
 """
 email_templates.py — All branded email sending functions for Traveldex.
 Standalone — no circular imports. Imported by auth.py and emails.py.
+
+i18n: every outbound email is built from EMAIL_STRINGS[lang], falling back to
+English for any missing key (mirrors the front-end t() fallback behaviour).
+Callers pass the target recipient's language (users.language, or the
+browser-detected locale at registration time); unknown-sender emails default
+to English since there's no user record yet to read a language from.
 """
-import os, smtplib
+import os, json, smtplib
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
 
@@ -10,11 +16,278 @@ FROM_EMAIL    = os.getenv("FROM_EMAIL", "add@traveldex.ch")
 NOREPLY_EMAIL = os.getenv("NOREPLY_EMAIL", "noreply@traveldex.ch")
 FRONTEND_URL  = os.getenv("FRONTEND_URL", "https://traveldex.ch")
 
+SUPPORTED_EMAIL_LANGUAGES = ("en", "de")
+
+
+# ── i18n string table ───────────────────────────────────────────────────────
+EMAIL_STRINGS = {
+    "en": {
+        "verify.subject":  "Confirm your Traveldex account",
+        "verify.heading":  "Confirm your email",
+        "verify.greeting": "Hi {username},",
+        "verify.greeting_html": "Hi <strong style=\"color:#0a2540\">{username}</strong>,",
+        "verify.body_html": "Welcome to Traveldex. Click below to confirm your email address and activate your account.",
+        "verify.cta":      "Confirm email address",
+        "verify.footnote": "This link expires in 24 hours. If you didn't create a Traveldex account, you can safely ignore this email. This is an automated message — replies to this address aren't received.",
+        "verify.text": (
+            "Please confirm your email address to activate your Traveldex account:\n{link}\n\n"
+            "This link expires in 24 hours. If you didn't register, you can safely ignore this email.\n\n"
+            "— Traveldex"
+        ),
+
+        "reset.subject":   "Reset your Traveldex password",
+        "reset.heading":   "Reset your password",
+        "reset.body_html": "We received a request to reset the password for your Traveldex account. Click below to choose a new password.",
+        "reset.cta":       "Reset password",
+        "reset.footnote":  "This link expires in 1 hour and can only be used once. If you didn't request a password reset, you can safely ignore this email — your account remains secure. This is an automated message — replies to this address aren't received.",
+        "reset.text": (
+            "We received a request to reset the password for your Traveldex account.\n\n"
+            "Reset your password here:\n{link}\n\n"
+            "This link expires in 1 hour. If you didn't request this, you can safely ignore this email.\n\n"
+            "— Traveldex"
+        ),
+
+        "assignment.subject_fallback": "Where should we add this booking?",
+        "assignment.heading":  "Where should we add this?",
+        "assignment.intro":    "We parsed your forwarded email but weren’t sure which trip to add it to. Tap a button below to assign it:",
+        "assignment.footnote": "Didn't forward this? You can ignore this email.",
+        "assignment.cta":      "Open Traveldex",
+        "assignment.btn_new_trip": "✦ Create new trip",
+        "assignment.btn_add_to":   "Add to {label}",
+        "assignment.text_intro": "We parsed your forwarded email but weren't sure which trip to add it to.\n\nTap one of the links below to assign the segments:\n\n",
+        "assignment.text_new_trip": "  Create new trip: {url}\n",
+        "assignment.text_add_to":   "  Add to {label}: {url}\n",
+        "assignment.text_outro":    "\n\nOr open Traveldex to manage it manually: {api_url}\n\n— Traveldex",
+
+        "ingest.subject_fallback": "Your Traveldex itinerary update",
+        "ingest.ok_heading_created": "Created trip ✨ and added {count} {segword}",
+        "ingest.ok_heading_added":   "Added {count} {segword} to your itinerary",
+        "ingest.ok_intro":       "We parsed your forwarded email and added the following to Traveldex:",
+        "ingest.ok_trip_new_label": "New trip:",
+        "ingest.ok_trip_label":     "Trip:",
+        "ingest.ok_footnote": "Questions or corrections? Reply to this email or edit directly in Traveldex.",
+        "ingest.ok_text": "We parsed your forwarded email and added {count} {segword} to Traveldex{trip_suffix}:\n\n{seg_lines}\n\nView your trip: {app_url}\n\n— Traveldex",
+
+        "ingest.no_segments_heading": "We couldn’t find any travel details",
+        "ingest.no_segments_body1": "We received your forwarded email but couldn’t extract any travel segments from it.",
+        "ingest.no_segments_body2": "This can happen with heavily formatted emails or scanned documents. You can add segments manually in the app, or try forwarding a plain-text version.",
+        "ingest.no_segments_footnote": "If this keeps happening, reply to this email and we’ll take a look.",
+        "ingest.no_segments_text": (
+            "We received your forwarded email but couldn't extract any travel segments.\n\n"
+            "You can add segments manually in the app, or try forwarding a plain-text version.\n\n"
+            "Open Traveldex: {app_url}\n\n— Traveldex"
+        ),
+
+        "ingest.no_trip_heading": "Couldn’t match your email to a trip",
+        "ingest.no_trip_body1": "We parsed your email but couldn’t find a matching trip in your account.",
+        "ingest.no_trip_body2": "Open Traveldex to create a trip first, then forward the email again — or add the segment manually.",
+        "ingest.no_trip_footnote": "Need help? Reply to this email.",
+        "ingest.no_trip_text": (
+            "We parsed your email but couldn't find a matching trip in your account.\n\n"
+            "Create a trip in Traveldex first, then forward the email again.\n\n"
+            "Open Traveldex: {app_url}\n\n— Traveldex"
+        ),
+
+        "ingest.error_heading": "Something went wrong",
+        "ingest.error_body1": "We received your email but ran into a problem while processing it.",
+        "ingest.error_body2": "Please try forwarding it again, or add your travel details manually in the app.",
+        "ingest.error_footnote": "If this keeps happening, reply to this email and we’ll investigate.",
+        "ingest.error_text": (
+            "We received your email but ran into a problem processing it.\n\n"
+            "Please try forwarding it again, or add your travel details manually.\n\n"
+            "Open Traveldex: {app_url}\n\n— Traveldex"
+        ),
+
+        "ingest.cta": "Open Traveldex",
+        "unregistered.subject": "Traveldex — we don't recognise this email address",
+        "unregistered.heading": "Email not recognised",
+        "unregistered.body1": "We received your forwarded email but couldn’t find a Traveldex account registered to <strong style=\"color:#0a2540\">{to}</strong>.",
+        "unregistered.body2": "There are two ways to fix this:",
+        "unregistered.li_new": "<strong>New to Traveldex?</strong> Create a free account — use this exact email address when you register.",
+        "unregistered.li_existing": "<strong>Already have an account?</strong> Log in and add <em>{to}</em> as a source email in your Profile.",
+        "unregistered.footnote": "You're receiving this because someone forwarded a travel confirmation from this address to add@traveldex.ch.",
+        "unregistered.cta": "Create your account",
+        "unregistered.text": (
+            "Hi,\n\n"
+            "We received your forwarded email but couldn't match {to} to a Traveldex account.\n\n"
+            "There are two ways to fix this:\n"
+            "1. Create a new Traveldex account using this email address:\n   {register_url}\n\n"
+            "2. Already have an account? Add {to} as a source email in your Profile:\n   {profile_url}\n\n"
+            "Once set up, forward your travel confirmation emails to add@traveldex.ch "
+            "and we'll build your itinerary automatically.\n\n"
+            "— Traveldex"
+        ),
+    },
+    "de": {
+        "verify.subject":  "Bestätigen Sie Ihr Traveldex-Konto",
+        "verify.heading":  "E-Mail bestätigen",
+        "verify.greeting": "Hallo {username},",
+        "verify.greeting_html": "Hallo <strong style=\"color:#0a2540\">{username}</strong>,",
+        "verify.body_html": "Willkommen bei Traveldex. Klicken Sie unten, um Ihre E-Mail-Adresse zu bestätigen und Ihr Konto zu aktivieren.",
+        "verify.cta":      "E-Mail-Adresse bestätigen",
+        "verify.footnote": "Dieser Link ist 24 Stunden gültig. Wenn Sie kein Traveldex-Konto erstellt haben, können Sie diese E-Mail ignorieren. Dies ist eine automatische Nachricht — Antworten an diese Adresse werden nicht empfangen.",
+        "verify.text": (
+            "Bitte bestätigen Sie Ihre E-Mail-Adresse, um Ihr Traveldex-Konto zu aktivieren:\n{link}\n\n"
+            "Dieser Link ist 24 Stunden gültig. Wenn Sie sich nicht registriert haben, können Sie diese E-Mail ignorieren.\n\n"
+            "— Traveldex"
+        ),
+
+        "reset.subject":   "Traveldex-Passwort zurücksetzen",
+        "reset.heading":   "Passwort zurücksetzen",
+        "reset.body_html": "Wir haben eine Anfrage erhalten, das Passwort für Ihr Traveldex-Konto zurückzusetzen. Klicken Sie unten, um ein neues Passwort zu wählen.",
+        "reset.cta":       "Passwort zurücksetzen",
+        "reset.footnote":  "Dieser Link ist 1 Stunde gültig und kann nur einmal verwendet werden. Wenn Sie keine Passwort-Zurücksetzung angefordert haben, können Sie diese E-Mail ignorieren — Ihr Konto bleibt sicher. Dies ist eine automatische Nachricht — Antworten an diese Adresse werden nicht empfangen.",
+        "reset.text": (
+            "Wir haben eine Anfrage erhalten, das Passwort für Ihr Traveldex-Konto zurückzusetzen.\n\n"
+            "Setzen Sie Ihr Passwort hier zurück:\n{link}\n\n"
+            "Dieser Link ist 1 Stunde gültig. Wenn Sie dies nicht angefordert haben, können Sie diese E-Mail ignorieren.\n\n"
+            "— Traveldex"
+        ),
+
+        "assignment.subject_fallback": "Wo sollen wir diese Buchung hinzufügen?",
+        "assignment.heading":  "Wo sollen wir das hinzufügen?",
+        "assignment.intro":    "Wir haben Ihre weitergeleitete E-Mail verarbeitet, waren uns aber nicht sicher, welcher Reise wir sie zuordnen sollen. Tippen Sie unten auf eine Schaltfläche, um sie zuzuweisen:",
+        "assignment.footnote": "Haben Sie das nicht weitergeleitet? Sie können diese E-Mail ignorieren.",
+        "assignment.cta":      "Traveldex öffnen",
+        "assignment.btn_new_trip": "✦ Neue Reise erstellen",
+        "assignment.btn_add_to":   "Zu {label} hinzufügen",
+        "assignment.text_intro": "Wir haben Ihre weitergeleitete E-Mail verarbeitet, waren uns aber nicht sicher, welcher Reise wir sie zuordnen sollen.\n\nTippen Sie auf einen der folgenden Links, um die Segmente zuzuweisen:\n\n",
+        "assignment.text_new_trip": "  Neue Reise erstellen: {url}\n",
+        "assignment.text_add_to":   "  Zu {label} hinzufügen: {url}\n",
+        "assignment.text_outro":    "\n\nOder öffnen Sie Traveldex, um es manuell zu verwalten: {api_url}\n\n— Traveldex",
+
+        "ingest.subject_fallback": "Ihr Traveldex-Reiseprogramm wurde aktualisiert",
+        "ingest.ok_heading_created": "Reise erstellt ✨ und {count} {segword} hinzugefügt",
+        "ingest.ok_heading_added":   "{count} {segword} zu Ihrem Reiseprogramm hinzugefügt",
+        "ingest.ok_intro":       "Wir haben Ihre weitergeleitete E-Mail verarbeitet und Folgendes zu Traveldex hinzugefügt:",
+        "ingest.ok_trip_new_label": "Neue Reise:",
+        "ingest.ok_trip_label":     "Reise:",
+        "ingest.ok_footnote": "Fragen oder Korrekturen? Antworten Sie auf diese E-Mail oder bearbeiten Sie direkt in Traveldex.",
+        "ingest.ok_text": "Wir haben Ihre weitergeleitete E-Mail verarbeitet und {count} {segword} zu Traveldex hinzugefügt{trip_suffix}:\n\n{seg_lines}\n\nReise ansehen: {app_url}\n\n— Traveldex",
+
+        "ingest.no_segments_heading": "Wir konnten keine Reisedetails finden",
+        "ingest.no_segments_body1": "Wir haben Ihre weitergeleitete E-Mail erhalten, konnten aber keine Reisesegmente daraus extrahieren.",
+        "ingest.no_segments_body2": "Das kann bei stark formatierten E-Mails oder gescannten Dokumenten vorkommen. Sie können Segmente manuell in der App hinzufügen oder eine Nur-Text-Version weiterleiten.",
+        "ingest.no_segments_footnote": "Falls das öfter vorkommt, antworten Sie auf diese E-Mail — wir schauen uns das an.",
+        "ingest.no_segments_text": (
+            "Wir haben Ihre weitergeleitete E-Mail erhalten, konnten aber keine Reisesegmente extrahieren.\n\n"
+            "Sie können Segmente manuell in der App hinzufügen oder eine Nur-Text-Version weiterleiten.\n\n"
+            "Traveldex öffnen: {app_url}\n\n— Traveldex"
+        ),
+
+        "ingest.no_trip_heading": "Ihre E-Mail konnte keiner Reise zugeordnet werden",
+        "ingest.no_trip_body1": "Wir haben Ihre E-Mail verarbeitet, konnten aber keine passende Reise in Ihrem Konto finden.",
+        "ingest.no_trip_body2": "Öffnen Sie Traveldex, um zuerst eine Reise zu erstellen, und leiten Sie die E-Mail dann erneut weiter — oder fügen Sie das Segment manuell hinzu.",
+        "ingest.no_trip_footnote": "Brauchen Sie Hilfe? Antworten Sie auf diese E-Mail.",
+        "ingest.no_trip_text": (
+            "Wir haben Ihre E-Mail verarbeitet, konnten aber keine passende Reise in Ihrem Konto finden.\n\n"
+            "Erstellen Sie zuerst eine Reise in Traveldex und leiten Sie die E-Mail dann erneut weiter.\n\n"
+            "Traveldex öffnen: {app_url}\n\n— Traveldex"
+        ),
+
+        "ingest.error_heading": "Etwas ist schiefgelaufen",
+        "ingest.error_body1": "Wir haben Ihre E-Mail erhalten, sind bei der Verarbeitung aber auf ein Problem gestossen.",
+        "ingest.error_body2": "Bitte leiten Sie sie erneut weiter oder fügen Sie Ihre Reisedetails manuell hinzu.",
+        "ingest.error_footnote": "Falls das öfter vorkommt, antworten Sie auf diese E-Mail — wir sehen uns das an.",
+        "ingest.error_text": (
+            "Wir haben Ihre E-Mail erhalten, sind bei der Verarbeitung aber auf ein Problem gestossen.\n\n"
+            "Bitte leiten Sie sie erneut weiter oder fügen Sie Ihre Reisedetails manuell hinzu.\n\n"
+            "Traveldex öffnen: {app_url}\n\n— Traveldex"
+        ),
+
+        "ingest.cta": "Traveldex öffnen",
+        "unregistered.subject": "Traveldex — diese E-Mail-Adresse ist uns nicht bekannt",
+        "unregistered.heading": "E-Mail nicht erkannt",
+        "unregistered.body1": "Wir haben Ihre weitergeleitete E-Mail erhalten, konnten aber kein Traveldex-Konto finden, das auf <strong style=\"color:#0a2540\">{to}</strong> registriert ist.",
+        "unregistered.body2": "Es gibt zwei Möglichkeiten, das zu beheben:",
+        "unregistered.li_new": "<strong>Neu bei Traveldex?</strong> Erstellen Sie ein kostenloses Konto — verwenden Sie bei der Registrierung genau diese E-Mail-Adresse.",
+        "unregistered.li_existing": "<strong>Haben Sie bereits ein Konto?</strong> Melden Sie sich an und fügen Sie <em>{to}</em> als Quell-E-Mail in Ihrem Profil hinzu.",
+        "unregistered.footnote": "Sie erhalten diese E-Mail, weil jemand eine Reisebestätigung von dieser Adresse an add@traveldex.ch weitergeleitet hat.",
+        "unregistered.cta": "Konto erstellen",
+        "unregistered.text": (
+            "Hallo,\n\n"
+            "Wir haben Ihre weitergeleitete E-Mail erhalten, konnten {to} aber keinem Traveldex-Konto zuordnen.\n\n"
+            "Es gibt zwei Möglichkeiten, das zu beheben:\n"
+            "1. Erstellen Sie ein neues Traveldex-Konto mit dieser E-Mail-Adresse:\n   {register_url}\n\n"
+            "2. Haben Sie bereits ein Konto? Fügen Sie {to} als Quell-E-Mail in Ihrem Profil hinzu:\n   {profile_url}\n\n"
+            "Sobald das eingerichtet ist, leiten Sie Ihre Reisebestätigungen an add@traveldex.ch weiter, "
+            "und wir erstellen automatisch Ihr Reiseprogramm.\n\n"
+            "— Traveldex"
+        ),
+    },
+}
+
+
+_STATIC_LOCALES_DIR = os.path.join(os.path.dirname(__file__), "..", "..", "static", "locales")
+_shared_ui_strings_cache = {}
+
+def _shared_ui_strings(lang: str) -> dict:
+    """The app's own locale JSON (static/locales/{lang}.json), used as a
+    shared-terminology fallback: a term already translated for the UI
+    (keyed "shared.*") is reused here instead of being retranslated in
+    EMAIL_STRINGS, so wording can't drift between the app and its emails.
+    Cached per-process; missing/unreadable files just yield no shared terms."""
+    if lang not in _shared_ui_strings_cache:
+        try:
+            path = os.path.join(_STATIC_LOCALES_DIR, f"{lang}.json")
+            with open(path, encoding="utf-8") as f:
+                _shared_ui_strings_cache[lang] = json.load(f)
+        except (OSError, json.JSONDecodeError):
+            _shared_ui_strings_cache[lang] = {}
+    return _shared_ui_strings_cache[lang]
+
+
+def _t(lang: str, key: str, **vars) -> str:
+    """Look up an email string: EMAIL_STRINGS[lang] → the app's own UI strings
+    for that language (shared terminology) → EMAIL_STRINGS['en'] → the app's
+    English UI strings → the key itself."""
+    val = (EMAIL_STRINGS.get(lang) or {}).get(key)
+    if val is None:
+        val = _shared_ui_strings(lang).get(key)
+    if val is None:
+        val = EMAIL_STRINGS["en"].get(key)
+    if val is None:
+        val = _shared_ui_strings("en").get(key, key)
+    return val.format(**vars) if vars else val
+
+
+def _norm_lang(lang):
+    return lang if lang in SUPPORTED_EMAIL_LANGUAGES else "en"
+
+
+# Plural-category rule per language — mirrors static/js/i18n.js's PLURAL_RULES
+# so the two runtimes pick the same grammatical form for the same count.
+# _default covers English, German and most other Germanic/Romance languages
+# (singular only for exactly 1); a language with richer plural forms needs
+# its own entry here, same as on the JS side.
+_PLURAL_RULES = {}
+
+def _plural_category(lang: str, n: int) -> str:
+    rule = _PLURAL_RULES.get(lang)
+    if rule:
+        return rule(n)
+    return "one" if n == 1 else "other"
+
+
+def _tc(lang: str, base_key: str, n: int, **vars) -> str:
+    """tc('shared.segment', 3, lang='de') → picks base_key_<category> by
+    count, where the category comes from _plural_category(). Falls back to
+    base_key_other if that specific category has no string anywhere."""
+    category = _plural_category(lang, n)
+    key = f"{base_key}_{category}"
+    has_key = (
+        key in (EMAIL_STRINGS.get(lang) or {}) or key in _shared_ui_strings(lang)
+        or key in EMAIL_STRINGS["en"] or key in _shared_ui_strings("en")
+    )
+    if not has_key and category != "other":
+        key = f"{base_key}_other"
+    return _t(lang, key, n=n, **vars)
+
 
 def send_email(to: str, subject: str, html: str, text: str, from_email: str = None):
     """from_email overrides the default sender (add@traveldex.ch) — used for
     verification/reset emails, which go out as NOREPLY_EMAIL: that mailbox
-    silently discards anything sent to it (see /etc/postfix/virtual_tripdex),
+    silently discards anything sent to it (see /etc/postfix/virtual_traveldex),
     so a user replying to "did you request this reset?" doesn't vanish into
     the booking-email parser or bounce weirdly."""
     sender = from_email or FROM_EMAIL
@@ -28,10 +301,10 @@ def send_email(to: str, subject: str, html: str, text: str, from_email: str = No
         s.sendmail(sender, [to], msg.as_string())
 
 
-def _email_template(heading: str, body_html: str, cta_url: str, cta_label: str, footnote: str, contact_email: str = None) -> str:
+def _email_template(heading: str, body_html: str, cta_url: str, cta_label: str, footnote: str, contact_email: str = None, lang: str = "en") -> str:
     """Branded HTML email — Traveldex visual identity."""
     return f"""<!DOCTYPE html>
-<html lang="en">
+<html lang="{lang}">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{heading}</title></head>
 <body style="margin:0;padding:0;background:#e9f4fc;font-family:'DM Sans',Arial,sans-serif;">
@@ -70,60 +343,58 @@ def _email_template(heading: str, body_html: str, cta_url: str, cta_label: str, 
 </body></html>"""
 
 
-def send_verification_email(to: str, username: str, token: str):
+def send_verification_email(to: str, username: str, token: str, lang: str = "en"):
+    lang = _norm_lang(lang)
     link = f"{FRONTEND_URL}/api/auth/verify-email?token={token}"
-    subject = "Confirm your Traveldex account"
+    subject = _t(lang, "verify.subject")
     text = (
-        f"Hi {username},\n\n"
-        f"Please confirm your email address to activate your Traveldex account:\n{link}\n\n"
-        f"This link expires in 24 hours. If you didn't register, you can safely ignore this email.\n\n"
-        f"— Traveldex"
+        f"{_t(lang, 'verify.greeting', username=username)}\n\n"
+        f"{_t(lang, 'verify.text', link=link)}"
     )
     body = (
         f"<p style=\"margin:0 0 16px;font-size:16px;color:#3d5872;line-height:1.6;\">"
-        f"  Hi <strong style=\"color:#0a2540\">{username}</strong>,"
+        f"  {_t(lang, 'verify.greeting_html', username=username)}"
         f"</p>"
-        "<p style=\"margin:0;font-size:15px;color:#3d5872;line-height:1.7;\">"
-        "  Welcome to Traveldex. Click below to confirm your email address"
-        "  and activate your account."
-        "</p>"
+        f"<p style=\"margin:0;font-size:15px;color:#3d5872;line-height:1.7;\">"
+        f"  {_t(lang, 'verify.body_html')}"
+        f"</p>"
     )
     html = _email_template(
-        heading="Confirm your email",
+        heading=_t(lang, "verify.heading"),
         body_html=body,
         cta_url=link,
-        cta_label="Confirm email address",
-        footnote="This link expires in 24 hours. If you didn't create a Traveldex account, you can safely ignore this email. This is an automated message — replies to this address aren't received.",
-        contact_email=NOREPLY_EMAIL
+        cta_label=_t(lang, "verify.cta"),
+        footnote=_t(lang, "verify.footnote"),
+        contact_email=NOREPLY_EMAIL,
+        lang=lang,
     )
     send_email(to, subject, html, text, from_email=NOREPLY_EMAIL)
 
-def send_reset_email(to: str, username: str, token: str):
+
+def send_reset_email(to: str, username: str, token: str, lang: str = "en"):
+    lang = _norm_lang(lang)
     link = f"{FRONTEND_URL}/reset-password?token={token}"
-    subject = "Reset your Traveldex password"
+    subject = _t(lang, "reset.subject")
     text = (
-        f"Hi {username},\n\n"
-        f"We received a request to reset the password for your Traveldex account.\n\n"
-        f"Reset your password here:\n{link}\n\n"
-        f"This link expires in 1 hour. If you didn't request this, you can safely ignore this email.\n\n"
-        f"— Traveldex"
+        f"{_t(lang, 'verify.greeting', username=username)}\n\n"
+        f"{_t(lang, 'reset.text', link=link)}"
     )
     body = (
         f"<p style=\"margin:0 0 16px;font-size:16px;color:#3d5872;line-height:1.6;\">"
-        f"  Hi <strong style=\"color:#0a2540\">{username}</strong>,"
+        f"  {_t(lang, 'verify.greeting_html', username=username)}"
         f"</p>"
-        "<p style=\"margin:0;font-size:15px;color:#3d5872;line-height:1.7;\">"
-        "  We received a request to reset the password for your Traveldex account."
-        "  Click below to choose a new password."
-        "</p>"
+        f"<p style=\"margin:0;font-size:15px;color:#3d5872;line-height:1.7;\">"
+        f"  {_t(lang, 'reset.body_html')}"
+        f"</p>"
     )
     html = _email_template(
-        heading="Reset your password",
+        heading=_t(lang, "reset.heading"),
         body_html=body,
         cta_url=link,
-        cta_label="Reset password",
-        footnote="This link expires in 1 hour and can only be used once. If you didn't request a password reset, you can safely ignore this email — your account remains secure. This is an automated message — replies to this address aren't received.",
-        contact_email=NOREPLY_EMAIL
+        cta_label=_t(lang, "reset.cta"),
+        footnote=_t(lang, "reset.footnote"),
+        contact_email=NOREPLY_EMAIL,
+        lang=lang,
     )
     send_email(to, subject, html, text, from_email=NOREPLY_EMAIL)
 
@@ -161,15 +432,15 @@ def _fmt_segment_row(seg_data: dict) -> str:
     return line
 
 
-
-def send_assignment_email(to: str, subject: str, segments_data: list, trips_and_tokens: list):
+def send_assignment_email(to: str, subject: str, segments_data: list, trips_and_tokens: list, lang: str = "en"):
     """
     Send a 'where should we add this?' email.
     trips_and_tokens: list of (token_str, trip_or_None)
     """
+    lang = _norm_lang(lang)
     api_url = os.getenv("FRONTEND_URL", "https://traveldex.ch")
     resolve_base = f"{api_url}/api/emails/resolve"
-    reply_subject = f"Re: {subject}" if subject else "Where should we add this booking?"
+    reply_subject = f"Re: {subject}" if subject else _t(lang, "assignment.subject_fallback")
 
     seg_rows = "".join(
         '<li style="padding:6px 0;border-bottom:1px solid #d8ecf9;font-size:14px;color:#3d5872;">' +
@@ -193,36 +464,37 @@ def send_assignment_email(to: str, subject: str, segments_data: list, trips_and_
     for (tok, trip) in trips_and_tokens:
         url = f"{resolve_base}/{tok}"
         if trip is None:
-            btns_html  += f'<a href="{url}" style="{new_style}">✦ Create new trip</a>\n'
-            btns_plain += f"  Create new trip: {url}\n"
+            btn_label = _t(lang, "assignment.btn_new_trip")
+            btns_html  += f'<a href="{url}" style="{new_style}">{btn_label}</a>\n'
+            btns_plain += _t(lang, "assignment.text_new_trip", url=url)
         else:
             label = f"{trip.name}"
             if trip.start_date:
                 label += f" ({trip.start_date[:7]})"
-            btns_html  += f'<a href="{url}" style="{btn_style}">Add to {label}</a>\n'
-            btns_plain += f"  Add to {label}: {url}\n"
+            btn_label = _t(lang, "assignment.btn_add_to", label=label)
+            btns_html  += f'<a href="{url}" style="{btn_style}">{btn_label}</a>\n'
+            btns_plain += _t(lang, "assignment.text_add_to", label=label, url=url)
 
     body_html = (
         '<p style="margin:0 0 16px;font-size:15px;color:#3d5872;line-height:1.7;">' +
-        "We parsed your forwarded email but weren\u2019t sure which trip to add it to." +
-        " Tap a button below to assign it:" +
+        _t(lang, "assignment.intro") +
         "</p>" +
         seg_block +
         '<div style="margin:0 0 8px;">' + btns_html + "</div>"
     )
     plain = (
-        "We parsed your forwarded email but weren't sure which trip to add it to.\n\n" +
-        "Tap one of the links below to assign the segments:\n\n" +
+        _t(lang, "assignment.text_intro") +
         btns_plain +
-        f"\n\nOr open Traveldex to manage it manually: {api_url}\n\n\u2014 Traveldex"
+        _t(lang, "assignment.text_outro", api_url=api_url)
     )
 
     html = _email_template(
-        heading="Where should we add this?",
+        heading=_t(lang, "assignment.heading"),
         body_html=body_html,
         cta_url=api_url,
-        cta_label="Open Traveldex",
-        footnote="Didn't forward this? You can ignore this email.",
+        cta_label=_t(lang, "assignment.cta"),
+        footnote=_t(lang, "assignment.footnote"),
+        lang=lang,
     )
     try:
         msg = MIMEMultipart("alternative")
@@ -238,21 +510,24 @@ def send_assignment_email(to: str, subject: str, segments_data: list, trips_and_
         import logging
         logging.getLogger("traveldex").warning(f"Could not send assignment email to {to}: {e}")
 
+
 def send_ingest_reply(to: str, status: str, subject: str,
                       segments_data: list = None, trip_name: str = None,
-                      error: str = None, trip_created: bool = False):
+                      error: str = None, trip_created: bool = False, lang: str = "en"):
     """Reply to sender summarising what Traveldex did with their forwarded email."""
+    lang = _norm_lang(lang)
     app_url = FRONTEND_URL
-    reply_subject = f"Re: {subject}" if subject else "Your Traveldex itinerary update"
+    reply_subject = f"Re: {subject}" if subject else _t(lang, "ingest.subject_fallback")
 
     if status == "ok" and segments_data:
         count = len(segments_data)
+        segword = _tc(lang, "shared.segment", count)
         if trip_created:
-            heading = f"Created trip \u2728 and added {count} segment{'s' if count > 1 else ''}"
+            heading = _t(lang, "ingest.ok_heading_created", count=count, segword=segword)
         else:
-            heading = f"Added {count} segment{'s' if count > 1 else ''} to your itinerary"
+            heading = _t(lang, "ingest.ok_heading_added", count=count, segword=segword)
         if trip_name:
-            label = "New trip:" if trip_created else "Trip:"
+            label = _t(lang, "ingest.ok_trip_new_label") if trip_created else _t(lang, "ingest.ok_trip_label")
             trip_line = (
                 f'<p style="margin:0 0 20px;font-size:13px;color:#5c7891;">'
                 f'{label} <strong style="color:#3d5872">{trip_name}</strong></p>'
@@ -267,82 +542,70 @@ def send_ingest_reply(to: str, status: str, subject: str,
         )
         body_html = (
             '<p style="margin:0 0 16px;font-size:15px;color:#3d5872;line-height:1.7;">'
-            "We parsed your forwarded email and added the following to Traveldex:"
-            "</p>"
+            + _t(lang, "ingest.ok_intro")
+            + "</p>"
             + trip_line
             + '<ul style="margin:0 0 8px;padding:0;list-style:none;">'
             + seg_rows + "</ul>"
         )
-        plain = (
-            f"We parsed your forwarded email and added {count} segment(s) to Traveldex"
-            + (f" ({trip_name})" if trip_name else "") + ":\n\n"
-            + "\n".join(
+        plain = _t(
+            lang, "ingest.ok_text",
+            count=count, segword=segword,
+            trip_suffix=f" ({trip_name})" if trip_name else "",
+            seg_lines="\n".join(
                 "  - " + _fmt_segment_row(s).replace("&nbsp;", " ").replace("·", "|")
                 for s in segments_data
-            )
-            + f"\n\nView your trip: {app_url}\n\n— Traveldex"
+            ),
+            app_url=app_url,
         )
-        footnote = "Questions or corrections? Reply to this email or edit directly in Traveldex."
+        footnote = _t(lang, "ingest.ok_footnote")
 
     elif status == "no_segments":
-        heading = "We couldn\u2019t find any travel details"
+        heading = _t(lang, "ingest.no_segments_heading")
         body_html = (
             '<p style="margin:0 0 16px;font-size:15px;color:#3d5872;line-height:1.7;">'
-            "We received your forwarded email but couldn\u2019t extract any travel segments from it."
-            "</p>"
+            + _t(lang, "ingest.no_segments_body1")
+            + "</p>"
             '<p style="margin:0;font-size:15px;color:#3d5872;line-height:1.7;">'
-            "This can happen with heavily formatted emails or scanned documents. "
-            "You can add segments manually in the app, or try forwarding a plain-text version."
-            "</p>"
+            + _t(lang, "ingest.no_segments_body2")
+            + "</p>"
         )
-        plain = (
-            "We received your forwarded email but couldn't extract any travel segments.\n\n"
-            "You can add segments manually in the app, or try forwarding a plain-text version.\n\n"
-            f"Open Traveldex: {app_url}\n\n\u2014 Traveldex"
-        )
-        footnote = "If this keeps happening, reply to this email and we\u2019ll take a look."
+        plain = _t(lang, "ingest.no_segments_text", app_url=app_url)
+        footnote = _t(lang, "ingest.no_segments_footnote")
 
     elif status == "no_trip":
-        heading = "Couldn\u2019t match your email to a trip"
+        heading = _t(lang, "ingest.no_trip_heading")
         body_html = (
             '<p style="margin:0 0 16px;font-size:15px;color:#3d5872;line-height:1.7;">'
-            "We parsed your email but couldn\u2019t find a matching trip in your account."
-            "</p>"
+            + _t(lang, "ingest.no_trip_body1")
+            + "</p>"
             '<p style="margin:0;font-size:15px;color:#3d5872;line-height:1.7;">'
-            "Open Traveldex to create a trip first, then forward the email again \u2014 "
-            "or add the segment manually."
-            "</p>"
+            + _t(lang, "ingest.no_trip_body2")
+            + "</p>"
         )
-        plain = (
-            "We parsed your email but couldn't find a matching trip in your account.\n\n"
-            "Create a trip in Traveldex first, then forward the email again.\n\n"
-            f"Open Traveldex: {app_url}\n\n\u2014 Traveldex"
-        )
-        footnote = "Need help? Reply to this email."
+        plain = _t(lang, "ingest.no_trip_text", app_url=app_url)
+        footnote = _t(lang, "ingest.no_trip_footnote")
 
     else:
-        heading = "Something went wrong"
+        heading = _t(lang, "ingest.error_heading")
         body_html = (
             '<p style="margin:0 0 16px;font-size:15px;color:#3d5872;line-height:1.7;">'
-            "We received your email but ran into a problem while processing it."
-            "</p>"
+            + _t(lang, "ingest.error_body1")
+            + "</p>"
             '<p style="margin:0;font-size:15px;color:#3d5872;line-height:1.7;">'
-            "Please try forwarding it again, or add your travel details manually in the app."
-            "</p>"
+            + _t(lang, "ingest.error_body2")
+            + "</p>"
         )
-        plain = (
-            "We received your email but ran into a problem processing it.\n\n"
-            "Please try forwarding it again, or add your travel details manually.\n\n"
-            f"Open Traveldex: {app_url}\n\n\u2014 Traveldex"
-        )
-        footnote = "If this keeps happening, reply to this email and we\u2019ll investigate."
+        plain = _t(lang, "ingest.error_text", app_url=app_url)
+        footnote = _t(lang, "ingest.error_footnote")
 
     html = _email_template(
         heading=heading,
         body_html=body_html,
         cta_url=app_url,
-        cta_label="Open Traveldex",
+        cta_label=_t(lang, "ingest.cta"),
         footnote=footnote,
+        lang=lang,
     )
     try:
         msg = MIMEMultipart("alternative")
@@ -359,42 +622,34 @@ def send_ingest_reply(to: str, status: str, subject: str,
         logging.getLogger("traveldex").warning(f"Could not send ingest reply to {to}: {e}")
 
 
-
-
-def send_unregistered_reply(to: str):
-    """Send a branded reply when sender is not a registered user."""
+def send_unregistered_reply(to: str, lang: str = "en"):
+    """Send a branded reply when sender is not a registered user.
+    There's no user record yet to read a language from, so this always
+    defaults to English unless a caller can supply one."""
+    lang = _norm_lang(lang)
     register_url = FRONTEND_URL
     profile_url  = f"{FRONTEND_URL}#profile"
-    subject = "Traveldex — we don't recognise this email address"
-    body_text = (
-        f"Hi,\n\n"
-        f"We received your forwarded email but couldn't match {to} to a Traveldex account.\n\n"
-        f"There are two ways to fix this:\n"
-        f"1. Create a new Traveldex account using this email address:\n   {register_url}\n\n"
-        f"2. Already have an account? Add {to} as a source email in your Profile:\n   {profile_url}\n\n"
-        f"Once set up, forward your travel confirmation emails to add@traveldex.ch "
-        f"and we'll build your itinerary automatically.\n\n"
-        f"— Traveldex"
-    )
+    subject = _t(lang, "unregistered.subject")
+    body_text = _t(lang, "unregistered.text", to=to, register_url=register_url, profile_url=profile_url)
     body_html = (
         "<p style=\"margin:0 0 12px;font-size:15px;color:#3d5872;line-height:1.7;\">"
-        "  We received your forwarded email but couldn&#39;t find a Traveldex account"
-        f" registered to <strong style=\"color:#0a2540\">{to}</strong>."
-        "</p>"
+        + _t(lang, "unregistered.body1", to=to)
+        + "</p>"
         "<p style=\"margin:0 0 12px;font-size:15px;color:#3d5872;line-height:1.7;\">"
-        "  There are two ways to fix this:"
-        "</p>"
+        + _t(lang, "unregistered.body2")
+        + "</p>"
         "<ul style=\"margin:0 0 16px;padding-left:20px;font-size:14px;color:#3d5872;line-height:1.8;\">"
-        "  <li><strong>New to Traveldex?</strong> Create a free account — use this exact email address when you register.</li>"
-        f"  <li><strong>Already have an account?</strong> Log in and add <em>{to}</em> as a source email in your Profile.</li>"
+        "  <li>" + _t(lang, "unregistered.li_new") + "</li>"
+        "  <li>" + _t(lang, "unregistered.li_existing", to=to) + "</li>"
         "</ul>"
     )
     html = _email_template(
-        heading="Email not recognised",
+        heading=_t(lang, "unregistered.heading"),
         body_html=body_html,
         cta_url=register_url,
-        cta_label="Create your account",
-        footnote="You're receiving this because someone forwarded a travel confirmation from this address to add@traveldex.ch."
+        cta_label=_t(lang, "unregistered.cta"),
+        footnote=_t(lang, "unregistered.footnote"),
+        lang=lang,
     )
     try:
         msg = MIMEMultipart("alternative")
@@ -407,4 +662,3 @@ def send_unregistered_reply(to: str):
             s.sendmail(FROM_EMAIL, [to], msg.as_string())
     except Exception as e:
         import logging; logging.getLogger("traveldex").warning(f"Could not send unregistered reply: {e}")
-

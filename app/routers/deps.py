@@ -28,7 +28,7 @@ def get_current_user(request: Request, db: Session = Depends(get_db)) -> dict:
     if not user_id:
         raise HTTPException(401, "Session expired")
     row = db.execute(
-        text("SELECT id, username, email, is_admin, last_seen_at FROM users WHERE id=:id"),
+        text("SELECT id, username, email, is_admin, last_seen_at, language FROM users WHERE id=:id"),
         {"id": user_id}
     ).mappings().fetchone()
     if not row:
