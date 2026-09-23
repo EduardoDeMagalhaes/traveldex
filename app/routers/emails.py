@@ -11,7 +11,7 @@ from app.models.models import RawEmail, Segment, Trip
 from app.schemas.schemas import SegmentOut
 from app.routers.deps import get_current_user
 from app.routers.segments import schedule_enrich
-from app.routers.email_templates import send_unregistered_reply, send_ingest_reply, FROM_EMAIL, FRONTEND_URL
+from app.routers.email_templates import send_unregistered_reply, send_ingest_reply, send_unverified_account_reply, send_pending_source_email_reply, FROM_EMAIL, FRONTEND_URL
 from sqlalchemy import text
 from openai import OpenAI
 import os, json, re as _re
@@ -38,12 +38,16 @@ def _extract_email(addr: str) -> str:
     return (m.group(1) if m else addr).strip().lower()
 
 def _should_send_bounce(db, sender_email: str) -> bool:
-    """Return True if we should still send an unregistered bounce to this sender.
+    """Return True if we should still send a "couldn't file this" bounce to this
+    sender — covers all three reasons (unregistered, unverified account, unverified
+    source email) under one shared cap so a sender can't rack up 3 of each.
     Suppresses after 3 bounces in 24h to prevent reply amplification."""
     clean = _extract_email(sender_email)
     cutoff = (_dt.now(_tz.utc) - _td(hours=24)).isoformat()
     count = db.execute(
-        text("SELECT COUNT(*) FROM raw_emails WHERE LOWER(from_address) LIKE :pat AND parse_status='unregistered' AND received_at > :cutoff"),
+        text("SELECT COUNT(*) FROM raw_emails WHERE LOWER(from_address) LIKE :pat "
+             "AND parse_status IN ('unregistered','unverified_account','unverified_source_email') "
+             "AND received_at > :cutoff"),
         {"pat": f"%{clean}%", "cutoff": cutoff}
     ).scalar() or 0
     return count < 3
@@ -583,18 +587,56 @@ def ingest_email(body: IngestRequest, bg: BackgroundTasks, db: Session = Depends
     sender_clean = _extract_email(body.from_address)
     user = lookup_user_by_email(db, sender_clean)
     if not user:
+        # lookup_user_by_email() only matches VERIFIED accounts and CONFIRMED source
+        # emails, by design (an unconfirmed address shouldn't be able to file
+        # segments). But that means a sender who's mid-signup, or who added this
+        # exact address as a source email and never clicked confirm, gets the same
+        # generic "we don't recognise this email" reply as a total stranger — which
+        # is wrong and unhelpful, since they don't need to register, they need to
+        # go finish the step they already started. Check those two more specific
+        # cases first so the reply tells them the right next step.
+        unverified_user = db.execute(
+            text("SELECT username FROM users WHERE LOWER(email)=:email AND is_verified=0"),
+            {"email": sender_clean}
+        ).mappings().fetchone()
+        pending_source = None
+        if not unverified_user:
+            pending_source = db.execute(
+                text("SELECT id FROM user_source_emails WHERE LOWER(email)=:email AND status='pending'"),
+                {"email": sender_clean}
+            ).mappings().fetchone()
+
+        if unverified_user:
+            parse_status = "unverified_account"
+        elif pending_source:
+            parse_status = "unverified_source_email"
+        else:
+            parse_status = "unregistered"
+
         # Store raw record so rate-limit counter works
         raw_unregd = RawEmail(
             message_id=body.message_id, from_address=body.from_address,
             subject=body.subject, body_text=body.body_text,
-            parse_status="unregistered"
+            parse_status=parse_status
         )
         db.add(raw_unregd); db.commit()
+
         if _should_send_bounce(db, sender_clean):
-            send_unregistered_reply(sender_clean)
+            if parse_status == "unverified_account":
+                send_unverified_account_reply(sender_clean, unverified_user["username"])
+            elif parse_status == "unverified_source_email":
+                send_pending_source_email_reply(sender_clean)
+            else:
+                send_unregistered_reply(sender_clean)
+
+        error = {
+            "unverified_account": f"Sender {sender_clean} has an account but hasn't confirmed it yet",
+            "unverified_source_email": f"Sender {sender_clean} was added as a source email but never confirmed",
+        }.get(parse_status, f"Sender {sender_clean} not registered")
+
         return IngestResponse(ok=False, message_id=body.message_id,
-                              parse_status="unregistered",
-                              error=f"Sender {sender_clean} not registered")
+                              parse_status=parse_status,
+                              error=error)
 
     raw = RawEmail(message_id=body.message_id, from_address=body.from_address,
                    subject=body.subject, body_text=body.body_text, parse_status="processing")

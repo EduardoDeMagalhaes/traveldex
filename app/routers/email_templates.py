@@ -14,7 +14,7 @@ FRONTEND_URL  = os.getenv("FRONTEND_URL", "https://traveldex.ch")
 def send_email(to: str, subject: str, html: str, text: str, from_email: str = None):
     """from_email overrides the default sender (add@traveldex.ch) — used for
     verification/reset emails, which go out as NOREPLY_EMAIL: that mailbox
-    silently discards anything sent to it (see /etc/postfix/virtual_tripdex),
+    silently discards anything sent to it (see /etc/postfix/virtual_traveldex),
     so a user replying to "did you request this reset?" doesn't vanish into
     the booking-email parser or bounce weirdly."""
     sender = from_email or FROM_EMAIL
@@ -359,6 +359,98 @@ def send_ingest_reply(to: str, status: str, subject: str,
         logging.getLogger("traveldex").warning(f"Could not send ingest reply to {to}: {e}")
 
 
+
+
+def send_unverified_account_reply(to: str, username: str):
+    """Send a sharper reply when the sender IS a registered account, just never
+    confirmed. Distinct from send_unregistered_reply so the person isn't told
+    to create an account they already have — they're told to go finish it."""
+    subject = "Traveldex — please confirm your account first"
+    body_text = (
+        f"Hi {username},\n\n"
+        f"We received your forwarded email, but your Traveldex account for {to} "
+        f"hasn't been confirmed yet — so we can't file anything to it.\n\n"
+        f"Look for the \"Confirm your Traveldex account\" email we sent when you "
+        f"first signed up (check spam/promotions if it's not in your inbox), and "
+        f"click the confirmation link there. That link is still valid.\n\n"
+        f"Once confirmed, forward this email again to add@traveldex.ch and we'll "
+        f"build your itinerary automatically.\n\n"
+        f"— Traveldex"
+    )
+    body_html = (
+        "<p style=\"margin:0 0 12px;font-size:15px;color:#3d5872;line-height:1.7;\">"
+        f"  We received your forwarded email, but your account for <strong style=\"color:#0a2540\">{to}</strong> "
+        "  hasn&#39;t been confirmed yet — so we can&#39;t file anything to it."
+        "</p>"
+        "<p style=\"margin:0;font-size:15px;color:#3d5872;line-height:1.7;\">"
+        "  Look for the <strong>\"Confirm your Traveldex account\"</strong> email from when you first signed up "
+        "  (check spam/promotions too) and click the confirmation link — it's still valid. "
+        "  Then just forward this booking email again."
+        "</p>"
+    )
+    html = _email_template(
+        heading="Account not confirmed yet",
+        body_html=body_html,
+        cta_url=FRONTEND_URL,
+        cta_label="Open Traveldex",
+        footnote="You're receiving this because someone forwarded a travel confirmation from this address to add@traveldex.ch.",
+    )
+    try:
+        msg = MIMEMultipart("alternative")
+        msg["Subject"] = subject
+        msg["From"]    = f"Traveldex <{FROM_EMAIL}>"
+        msg["To"]      = to
+        msg.attach(MIMEText(body_text, "plain"))
+        msg.attach(MIMEText(html, "html"))
+        with smtplib.SMTP("localhost") as s:
+            s.sendmail(FROM_EMAIL, [to], msg.as_string())
+    except Exception as e:
+        import logging; logging.getLogger("traveldex").warning(f"Could not send unverified-account reply: {e}")
+
+
+def send_pending_source_email_reply(to: str):
+    """Send a sharper reply when this address was already added as a source
+    email but the confirmation link for IT specifically was never clicked —
+    distinct from a wholly unknown sender."""
+    subject = "Traveldex — please confirm this email address first"
+    body_text = (
+        f"Hi,\n\n"
+        f"We received your forwarded email. {to} was already added to a Traveldex "
+        f"account as a source email, but it was never confirmed — so we can't "
+        f"file anything to it yet.\n\n"
+        f"Look for the \"Confirm your Traveldex source email\" message sent to "
+        f"{to} (check spam/promotions too) and click the confirmation link there.\n\n"
+        f"Once confirmed, forward this email again to add@traveldex.ch.\n\n"
+        f"— Traveldex"
+    )
+    body_html = (
+        "<p style=\"margin:0 0 12px;font-size:15px;color:#3d5872;line-height:1.7;\">"
+        f"  <strong style=\"color:#0a2540\">{to}</strong> was already added as a source email on a Traveldex "
+        "  account, but it was never confirmed — so we can&#39;t file anything to it yet."
+        "</p>"
+        "<p style=\"margin:0;font-size:15px;color:#3d5872;line-height:1.7;\">"
+        f"  Look for the <strong>\"Confirm your Traveldex source email\"</strong> message sent to this address "
+        "  (check spam/promotions too) and click the confirmation link. Then just forward this booking email again."
+        "</p>"
+    )
+    html = _email_template(
+        heading="Source email not confirmed yet",
+        body_html=body_html,
+        cta_url=FRONTEND_URL,
+        cta_label="Open Traveldex",
+        footnote="You're receiving this because someone forwarded a travel confirmation from this address to add@traveldex.ch.",
+    )
+    try:
+        msg = MIMEMultipart("alternative")
+        msg["Subject"] = subject
+        msg["From"]    = f"Traveldex <{FROM_EMAIL}>"
+        msg["To"]      = to
+        msg.attach(MIMEText(body_text, "plain"))
+        msg.attach(MIMEText(html, "html"))
+        with smtplib.SMTP("localhost") as s:
+            s.sendmail(FROM_EMAIL, [to], msg.as_string())
+    except Exception as e:
+        import logging; logging.getLogger("traveldex").warning(f"Could not send pending-source-email reply: {e}")
 
 
 def send_unregistered_reply(to: str):

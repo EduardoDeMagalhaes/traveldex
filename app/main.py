@@ -172,6 +172,12 @@ async def reset_password_route():
 async def register_route():
     return FileResponse(os.path.join(static_dir, "index.html"))
 
+@app.get("/trip/{trip_id}", include_in_schema=False)
+async def trip_deep_link_route(trip_id: str):
+    # Serves the SPA shell; client-side boot() checks auth and opens
+    # the requested trip (or bounces to the auth screen / home view).
+    return FileResponse(os.path.join(static_dir, "index.html"))
+
 @app.get("/privacy", include_in_schema=False)
 async def privacy_route():
     return FileResponse(os.path.join(static_dir, "privacy.html"))
@@ -197,7 +203,7 @@ async def admin_route():
 async def no_cache_html(request, call_next):
     response = await call_next(request)
     path = request.url.path
-    if path in ("/", "/index.html") or path.endswith(".html"):
+    if path in ("/", "/index.html") or path.startswith("/trip/") or path.endswith(".html"):
         response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate"
         response.headers["Pragma"]        = "no-cache"
         response.headers["Expires"]       = "0"

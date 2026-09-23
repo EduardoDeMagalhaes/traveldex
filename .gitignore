@@ -19,3 +19,4 @@ venv.failed-*
 *.db.bak*
 logs/service.log
 .review-backups/
+*.bak-*

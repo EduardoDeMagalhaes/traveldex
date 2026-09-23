@@ -20,13 +20,25 @@
   --serif:'DM Serif Display',Georgia,serif;
   --sans:'DM Sans',sans-serif;
   --mono:'DM Mono',monospace;
-  --r:8px;
+  --r:14px;
+  --grad:linear-gradient(135deg,#0568c4 0%,#2a9fd6 45%,#31cbbd 100%);
+  --grad-soft:linear-gradient(135deg,rgba(5,104,196,.10),rgba(49,203,189,.10));
+  --shadow-sm:0 1px 3px rgba(10,37,64,.06),0 1px 2px rgba(10,37,64,.04);
+  --shadow-md:0 6px 20px rgba(10,37,64,.09);
+  --cat-flight:#2f6fed;--cat-hotel:#8b5cf6;--cat-train:#16a34a;
+  --cat-activity:#e0457b;--cat-taxi:#c08a1e;--cat-car:#64748b;--cat-other:#94a3b8;
 }
 [data-theme="dark"]{
   --ink:#e9f4fc;--ink2:#a9c4da;--ink3:#7a92a8;--ink4:#1c344a;
   --paper:#06263f;--paper2:#0a2f4d;--paper3:#0f3a5c;
   --accent:#54c7fe;--accent2:#31cbbd;
   --green:#4caf78;--blue:#54c7fe;--red:#e06060;
+  --grad:linear-gradient(135deg,#0568c4 0%,#2a9fd6 45%,#31cbbd 100%);
+  --grad-soft:linear-gradient(135deg,rgba(84,199,254,.14),rgba(49,203,189,.14));
+  --shadow-sm:0 1px 3px rgba(0,0,0,.3),0 1px 2px rgba(0,0,0,.24);
+  --shadow-md:0 6px 20px rgba(0,0,0,.35);
+  --cat-flight:#5b8fff;--cat-hotel:#a78bfa;--cat-train:#34d399;
+  --cat-activity:#f472a6;--cat-taxi:#e0b04a;--cat-car:#94a3b8;--cat-other:#7a92a8;
 }
 @media(prefers-color-scheme:dark){
   :root:not([data-theme="light"]):not([data-theme="dark"]){
@@ -34,6 +46,12 @@
     --paper:#06263f;--paper2:#0a2f4d;--paper3:#0f3a5c;
     --accent:#54c7fe;--accent2:#31cbbd;
     --green:#4caf78;--blue:#54c7fe;--red:#e06060;
+    --grad:linear-gradient(135deg,#0568c4 0%,#2a9fd6 45%,#31cbbd 100%);
+    --grad-soft:linear-gradient(135deg,rgba(84,199,254,.14),rgba(49,203,189,.14));
+    --shadow-sm:0 1px 3px rgba(0,0,0,.3),0 1px 2px rgba(0,0,0,.24);
+    --shadow-md:0 6px 20px rgba(0,0,0,.35);
+    --cat-flight:#5b8fff;--cat-hotel:#a78bfa;--cat-train:#34d399;
+    --cat-activity:#f472a6;--cat-taxi:#e0b04a;--cat-car:#94a3b8;--cat-other:#7a92a8;
   }
 }
 body{font-family:var(--sans);background:var(--paper);color:var(--ink);min-height:100vh;font-size:14px;line-height:1.6}
@@ -41,19 +59,21 @@ body{font-family:var(--sans);background:var(--paper);color:var(--ink);min-height
 /* ── HEADER ── */
 .hdr{position:sticky;top:0;z-index:100;background:var(--paper);border-bottom:1px solid var(--paper3);
   display:flex;align-items:center;justify-content:space-between;padding:0 1.5rem;height:54px}
-.logo{font-family:var(--serif);font-size:19px;letter-spacing:-.02em;display:flex;align-items:center;gap:7px}
-.logo-dot{width:6px;height:6px;border-radius:50%;background:var(--accent)}
+.logo{font-family:var(--serif);font-size:19px;letter-spacing:-.02em;display:flex;align-items:center;gap:9px}
+.logo-dot{width:26px;height:26px;border-radius:8px;background:var(--grad);
+  display:flex;align-items:center;justify-content:center;font-size:13px;
+  box-shadow:var(--shadow-sm);flex-shrink:0}
 .hdr-right{display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:flex-end}
 
 /* ── BUTTONS ── */
-.btn{font-family:var(--sans);font-size:13px;font-weight:500;padding:7px 14px;border-radius:6px;
+.btn{font-family:var(--sans);font-size:13px;font-weight:500;padding:7px 14px;border-radius:10px;
   cursor:pointer;border:1px solid transparent;transition:all .15s;letter-spacing:.01em}
 .btn-ghost{background:transparent;color:var(--ink2);border-color:var(--paper3)}
 .btn-ghost:hover{background:var(--paper2);color:var(--ink)}
-.btn-primary{background:var(--ink);color:var(--paper);border-color:var(--ink)}
-.btn-primary:hover{background:var(--ink2)}
-.btn-accent{background:var(--accent);color:#fff;border-color:var(--accent)}
-.btn-accent:hover{background:var(--accent2)}
+.btn-primary{background:var(--grad);color:#fff;border-color:transparent;box-shadow:var(--shadow-sm)}
+.btn-primary:hover{filter:brightness(1.07);box-shadow:var(--shadow-md)}
+.btn-accent{background:var(--grad);color:#fff;border-color:transparent;box-shadow:var(--shadow-sm)}
+.btn-accent:hover{filter:brightness(1.07);box-shadow:var(--shadow-md)}
 .btn-danger{background:transparent;color:var(--red);border-color:transparent;padding:4px 8px;font-size:12px}
 .btn-danger:hover{background:#fdecea}
 .btn-sm{padding:5px 10px;font-size:12px}
@@ -205,14 +225,21 @@ body{font-family:var(--sans);background:var(--paper);color:var(--ink);min-height
   .hdr-right .btn-primary{display:none}
 }
 
+/* ── TRIP HERO ── */
+.trip-hero{background:var(--grad);border-radius:20px;padding:26px 24px 22px;margin-bottom:1.5rem;
+  position:relative;overflow:hidden;box-shadow:var(--shadow-md)}
+.trip-hero::after{content:'✈';position:absolute;right:-10px;bottom:-30px;font-size:130px;
+  color:#fff;opacity:.12;transform:rotate(-18deg);pointer-events:none;line-height:1}
+.trip-hero #calBtn{background:rgba(255,255,255,.16);border-color:rgba(255,255,255,.4);color:#fff}
+.trip-hero #calBtn:hover{background:rgba(255,255,255,.28)}
 /* ── TRIP BAR ── */
-.trip-bar{display:flex;align-items:baseline;gap:10px;margin-bottom:1.5rem;position:relative}
-.trip-name{font-family:var(--serif);font-size:28px;letter-spacing:-.02em;cursor:pointer;transition:color .15s}
-.trip-name::after{content:' ✎';font-size:14px;color:var(--ink4);opacity:0;transition:opacity .2s;font-family:var(--sans)}
+.trip-bar{display:flex;align-items:baseline;gap:10px;position:relative;z-index:1}
+.trip-name{font-family:var(--serif);font-size:28px;letter-spacing:-.02em;cursor:pointer;transition:opacity .15s;color:#fff}
+.trip-name::after{content:' ✎';font-size:14px;color:rgba(255,255,255,.7);opacity:0;transition:opacity .2s;font-family:var(--sans)}
 .trip-name:hover::after{opacity:1}
-.trip-name:hover{color:var(--accent)}
-.trip-caret{font-size:11px;color:var(--ink3);cursor:pointer}
-.trip-meta{font-size:12px;color:var(--ink3);text-transform:uppercase;letter-spacing:.05em;font-weight:300}
+.trip-name:hover{opacity:.88}
+.trip-caret{font-size:11px;color:rgba(255,255,255,.7);cursor:pointer}
+.trip-meta{font-size:12px;color:rgba(255,255,255,.82);text-transform:uppercase;letter-spacing:.05em;font-weight:400}
 
 /* ── TRIP DROPDOWN ── */
 .trip-dd{display:none;position:absolute;top:calc(100% + 4px);left:0;background:var(--paper);
@@ -227,9 +254,9 @@ body{font-family:var(--sans);background:var(--paper);color:var(--ink);min-height
 .trip-dd-new{color:var(--accent);font-weight:500}
 
 /* ── STATUS BAR ── */
-.status{display:flex;gap:0;margin-bottom:1.75rem;background:var(--paper2);
-  border:1px solid var(--paper3);border-radius:var(--r);overflow:hidden}
-.status-item{flex:1;padding:10px 14px;border-right:1px solid var(--paper3)}
+.status{display:flex;gap:0;margin-bottom:1.75rem;background:var(--paper);
+  border:1px solid var(--paper3);border-radius:var(--r);overflow:hidden;box-shadow:var(--shadow-sm)}
+.status-item{flex:1;padding:12px 14px;border-right:1px solid var(--paper3)}
 .status-item:last-child{border-right:none}
 .status-lbl{font-size:10px;text-transform:uppercase;letter-spacing:.08em;color:var(--ink3);font-weight:500}
 .status-val{font-size:14px;font-weight:500;color:var(--ink);margin-top:1px}
@@ -307,20 +334,21 @@ body{font-family:var(--sans);background:var(--paper);color:var(--ink);min-height
 .seg-time{font-family:var(--mono);font-size:11px;font-weight:500;color:var(--ink2);white-space:nowrap}
 .seg-line{width:1px;flex:1;background:var(--paper3);margin-top:5px;min-height:14px}
 
-.seg-card{background:var(--paper);border:1px solid var(--paper3);border-radius:10px;
-  padding:12px 14px;margin-bottom:8px;cursor:pointer;transition:all .15s;position:relative;overflow:hidden}
-.seg-card:hover{border-color:var(--ink4);background:var(--paper2)}
-.seg-card::before{content:'';position:absolute;left:0;top:0;bottom:0;width:3px;border-radius:10px 0 0 10px}
-.seg-card.flight::before{background:var(--blue)}
-.seg-card.hotel::before{background:var(--accent)}
-.seg-card.train::before{background:var(--green)}
-.seg-card.car::before{background:var(--ink3)}
-.seg-card.activity::before{background:#7a4a9a}
-.seg-card.taxi::before{background:#8b5e00}
-.seg-card.other::before{background:var(--ink4)}
+.seg-card{background:var(--paper);border:1px solid var(--paper3);border-radius:16px;
+  padding:14px 16px;margin-bottom:10px;cursor:pointer;transition:all .18s;position:relative;overflow:hidden;
+  box-shadow:var(--shadow-sm)}
+.seg-card:hover{border-color:transparent;box-shadow:var(--shadow-md);transform:translateY(-1px)}
 
-.seg-top{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
-.seg-icon{font-size:15px;line-height:1;margin-top:2px;flex-shrink:0}
+.seg-top{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.seg-icon{font-size:16px;line-height:1;flex-shrink:0;width:36px;height:36px;border-radius:11px;
+  display:flex;align-items:center;justify-content:center;color:#fff;box-shadow:var(--shadow-sm)}
+.seg-icon-flight{background:var(--cat-flight)}
+.seg-icon-hotel{background:var(--cat-hotel)}
+.seg-icon-train{background:var(--cat-train)}
+.seg-icon-car{background:var(--cat-car)}
+.seg-icon-activity{background:var(--cat-activity)}
+.seg-icon-taxi{background:var(--cat-taxi)}
+.seg-icon-other{background:var(--cat-other)}
 .seg-main{flex:1;min-width:0}
 .seg-route{font-family:var(--serif);font-size:16px;letter-spacing:-.01em;color:var(--ink)}
 .seg-route .arr{color:var(--ink4);font-size:13px;margin:0 5px}
@@ -419,11 +447,15 @@ body{font-family:var(--sans);background:var(--paper);color:var(--ink);min-height
 .home-section-title{font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.08em;
   color:var(--ink4);margin-bottom:10px;margin-top:24px}
 .home-actions{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:4px}
-.home-action{display:flex;flex-direction:column;align-items:flex-start;gap:6px;
-  padding:14px 14px 12px;background:var(--paper2);border:1px solid var(--paper3);
-  border-radius:10px;cursor:pointer;transition:all .15s;text-align:left}
-.home-action:hover{background:var(--paper3);border-color:var(--ink4)}
-.home-action-icon{font-size:20px;line-height:1}
+.home-action{display:flex;flex-direction:column;align-items:flex-start;gap:8px;
+  padding:16px 14px 14px;background:var(--paper);border:1px solid var(--paper3);
+  border-radius:14px;cursor:pointer;transition:all .18s;text-align:left;box-shadow:var(--shadow-sm)}
+.home-action:hover{box-shadow:var(--shadow-md);transform:translateY(-1px);border-color:transparent}
+.home-action-icon{font-size:17px;line-height:1;width:34px;height:34px;border-radius:10px;
+  display:flex;align-items:center;justify-content:center;color:#fff;background:var(--grad)}
+.home-action:nth-child(1) .home-action-icon{background:linear-gradient(135deg,#31cbbd,#0568c4)}
+.home-action:nth-child(2) .home-action-icon{background:linear-gradient(135deg,var(--cat-taxi),#e8a23a)}
+.home-action:nth-child(3) .home-action-icon{background:linear-gradient(135deg,var(--cat-flight),#0568c4)}
 .home-action-label{font-size:13px;font-weight:500;color:var(--ink)}
 .home-action-sub{font-size:11px;color:var(--ink3);line-height:1.4}
 .home-email-tip{display:flex;align-items:center;gap:10px;padding:11px 14px;
@@ -748,7 +780,7 @@ body{font-family:var(--sans);background:var(--paper);color:var(--ink);min-height
   <div style="display:flex;align-items:center;gap:10px">
     <button class="btn btn-ghost btn-sm" id="mobMenuBtn" onclick="toggleSidebar()"
       style="display:none;font-size:18px;padding:2px 8px">☰</button>
-    <div class="logo" onclick="openHomeView()" style="cursor:pointer" title="Home"><div class="logo-dot"></div>Traveldex</div>
+    <div class="logo" onclick="openHomeView()" style="cursor:pointer" title="Home"><div class="logo-dot">🧳</div>Traveldex</div>
   </div>
   <div class="hdr-right" id="hdrUser">
     <div id="hdrAvatar" class="avatar" style="display:none" onclick="openProfile()" title="Profile"></div>
@@ -800,13 +832,15 @@ body{font-family:var(--sans);background:var(--paper);color:var(--ink);min-height
   <!-- PDF file input only — no visible drop zone in trip view -->
   <div id="pdfProgress" style="display:none;font-size:12px;color:var(--ink3);padding:4px 0;margin-bottom:8px"></div>
 
-  <!-- TRIP BAR -->
-  <div class="trip-bar" id="tripBar">
-    <div style="position:relative">
-      <span class="trip-name" id="tripName" onclick="openEditTrip()" title="Edit trip">—</span>
+  <!-- TRIP HERO -->
+  <div class="trip-hero" id="tripHero">
+    <div class="trip-bar" id="tripBar">
+      <div style="position:relative">
+        <span class="trip-name" id="tripName" onclick="openEditTrip()" title="Edit trip">—</span>
+      </div>
+      <span class="trip-meta" id="tripMeta"></span>
+      <button class="btn btn-ghost btn-sm" id="calBtn" onclick="openCalendarModal()" title="Subscribe to calendar" style="display:none;font-size:13px">📅</button>
     </div>
-    <span class="trip-meta" id="tripMeta"></span>
-    <button class="btn btn-ghost btn-sm" id="calBtn" onclick="openCalendarModal()" title="Subscribe to calendar" style="display:none;font-size:13px">📅</button>
   </div>
 
   <!-- NL / DIALOG BAR -->
@@ -843,10 +877,10 @@ body{font-family:var(--sans);background:var(--paper);color:var(--ink);min-height
 
   <!-- STATUS BAR -->
   <div class="status" id="statusBar" style="display:none">
-    <div class="status-item"><div class="status-lbl">Departs</div><div class="status-val" id="sDep">—</div></div>
-    <div class="status-item"><div class="status-lbl">Returns</div><div class="status-val" id="sRet">—</div></div>
-    <div class="status-item"><div class="status-lbl">Segments</div><div class="status-val" id="sSeg">0</div></div>
-    <div class="status-item"><div class="status-lbl">Next up</div><div class="status-val accent" id="sNext">—</div></div>
+    <div class="status-item"><div class="status-lbl">🛫 Departs</div><div class="status-val" id="sDep">—</div></div>
+    <div class="status-item"><div class="status-lbl">🛬 Returns</div><div class="status-val" id="sRet">—</div></div>
+    <div class="status-item"><div class="status-lbl">📋 Segments</div><div class="status-val" id="sSeg">0</div></div>
+    <div class="status-item"><div class="status-lbl">➜ Next up</div><div class="status-val accent" id="sNext">—</div></div>
   </div>
 
   <!-- TIMELINE -->
@@ -2967,6 +3001,11 @@ const TYPE_CONFIG = {
   appointment: {icon:'🩺', label:'Appointment',  category:'generic',   blocking:true,  from:'Location',         to:'',                  carrier:'e.g. doctor, clinic',       fromLbl:'Location', toLbl:'',                 carrierLbl:'With'},
   other:       {icon:'📌', label:'Other',        category:'generic',   blocking:true,  from:'',                 to:'',                  carrier:'',                          fromLbl:'Location', toLbl:'',                 carrierLbl:'Name'},
 };
+// Colored seg-icon backgrounds only exist for these seven categories (see --cat-* CSS
+// vars) — everything else (event/meeting/appointment, and any user-defined custom type)
+// falls back to the neutral "other" tint rather than being left unstyled.
+const SEG_ICON_COLORED_TYPES = new Set(['flight','hotel','train','car','activity','taxi','other']);
+function segIconClass(type) { return 'seg-icon-' + (SEG_ICON_COLORED_TYPES.has(type) ? type : 'other'); }
 let customTypes = []; // [{id,key,label,icon}] — user's saved custom segment types, loaded from API
 
 async function loadCustomTypes() {
@@ -3106,7 +3145,7 @@ function renderTimeline() {
         <div class="seg-tc"><span class="seg-time">${isHotel ? '' : (depTime||'—')}</span><div class="seg-line"></div></div>
         <div class="seg-card ${s.type}" onclick="toggleDetail(this)">
           <div class="seg-top">
-            <span class="seg-icon">${TYPE_ICON[s.type]||'📌'}</span>
+            <span class="seg-icon ${segIconClass(s.type)}">${TYPE_ICON[s.type]||'📌'}</span>
             <div class="seg-main">
               <div class="seg-route">${isHotel ? (s.carrier||orig) : routeHtml}${!isHotel ? nights : ''}</div>
               ${isHotel ? hotelStrip : (timeStrip || '')}
@@ -4686,7 +4725,28 @@ function detectConnectionSearch(text) {
   return keywords.some(k => lower.includes(k));
 }
 
-boot();
+// boot() reaches into #authScreen/#authReset etc., which are defined further
+// down this same document — this plain inline <script> runs synchronously as
+// the parser reaches it, so those elements don't exist in the DOM yet. The
+// ordinary login path gets away with it by accident (it awaits /api/auth/me
+// first, which yields back to the parser long enough for the rest of the
+// page to finish parsing), but the reset-password and register paths touch
+// the DOM synchronously with no await first and crash immediately — on
+// every browser, every time. Deferring the call until the DOM is actually
+// ready fixes all paths without having to reorder the page.
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
+else boot();
+
+// iOS/WebKit sometimes restores a page from the back-forward cache (bfcache)
+// instead of doing a fresh navigation — e.g. tapping a reset-password link
+// from Mail/Spark when traveldex.ch is already open in the background can
+// silently restore the previously-rendered (already-logged-in) page instead
+// of loading the new URL. pageshow with event.persisted=true is the signal
+// that happened; re-running boot() re-checks the current URL for a reset
+// token and re-renders accordingly instead of leaving the stale page up.
+window.addEventListener('pageshow', (e) => {
+  if (e.persisted) boot();
+});
 
 // ── DATE GUARDRAIL ────────────────────────────────────────────
 let _guardrailCallback = null;
