@@ -9,7 +9,7 @@ from app.database import get_db
 from app.routers.deps import get_current_user
 from app.models.models import Segment
 from app.schemas.schemas import SegmentOut
-import httpx, logging
+import httpx, logging, asyncio
 import urllib.parse
 from datetime import datetime, timezone
 
@@ -668,6 +668,60 @@ async def _attach_flight_goodies(data: dict, seg: Segment) -> dict:
     return data
 
 
+async def _enrich_car_taxi(seg: Segment) -> dict:
+    """
+    Geocode both ends of a car/taxi/transfer segment — pickup (origin) and
+    drop-off (destination) — via Nominatim.
+
+    car/taxi segments used to be skipped entirely ("not supported yet"), which
+    is why a pickup/drop-off address pulled straight out of a booking PDF never
+    became a tappable map link or a directions button: there was no lat/lon to
+    build one from. Two sequential lookups, not concurrent, out of courtesy to
+    Nominatim's 1 req/sec usage policy.
+    """
+    async def _geocode(text: str) -> dict | None:
+        if not text:
+            return None
+        params = {"q": text, "format": "jsonv2", "limit": 1, "addressdetails": 1}
+        try:
+            async with httpx.AsyncClient(timeout=10, headers=OSM_HEADERS) as client:
+                r = await client.get(OSM_NOMINATIM, params=params)
+                r.raise_for_status()
+                results = r.json()
+        except Exception as e:
+            log.warning("Nominatim error for %s: %s", text, e)
+            return None
+        return results[0] if results else None
+
+    pickup = (seg.origin or "").strip()
+    dropoff = (seg.destination or "").strip()
+
+    out = {"enrich_source": "openstreetmap", "enrich_at": datetime.utcnow().isoformat()}
+    found_any = False
+
+    pickup_hit = await _geocode(pickup)
+    if pickup_hit:
+        out["pickup_lat"] = pickup_hit.get("lat")
+        out["pickup_lon"] = pickup_hit.get("lon")
+        found_any = True
+
+    if dropoff:
+        await asyncio.sleep(1)  # Nominatim: max 1 req/sec
+    dropoff_hit = await _geocode(dropoff)
+    if dropoff_hit:
+        out["dropoff_lat"] = dropoff_hit.get("lat")
+        out["dropoff_lon"] = dropoff_hit.get("lon")
+        found_any = True
+
+    if not found_any:
+        return {
+            "enrich_status": "no_match",
+            "enrich_reason": f"Nominatim found nothing for pickup '{pickup}' or drop-off '{dropoff}'",
+        }
+    out["enrich_status"] = "ok"
+    return out
+
+
 async def _enrich_segment(seg: Segment) -> dict:
     if seg.type == "train":
         return await _enrich_train(seg)
@@ -677,7 +731,7 @@ async def _enrich_segment(seg: Segment) -> dict:
         result = await _enrich_flight(seg)
         return await _attach_flight_goodies(result, seg)
     if seg.type in ("taxi", "car"):
-        return {"enrich_status": "skipped", "enrich_reason": f"type '{seg.type}' not supported yet"}
+        return await _enrich_car_taxi(seg)
     # event, meeting, appointment, activity, other, and any user-defined custom type
     return await _enrich_generic_location(seg)
 

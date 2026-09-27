@@ -20,6 +20,10 @@
     "inbox.discard_btn": {
       "max_chars": 16,
       "where": ".orphan-btn — same card as inbox.assign_btn. Budget widened from an initial 12->16 after 'Erneut senden' (13 chars) tripped it with no confirmed real-device overflow; these rows have more breathing room than the type-picker grid, so this is an estimate, not a measured limit like type.*.label."
+    },
+    "fab.*": {
+      "max_chars": 10,
+      "where": ".mob-fab-label — mobile bottom action bar (3 equal-width buttons in a full-width row), 10px bold text, no wrap. Longest current value is German 'Hochladen' (9 chars)."
     }
   }
 }

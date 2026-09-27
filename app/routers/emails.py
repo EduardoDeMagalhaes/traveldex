@@ -74,8 +74,8 @@ You MUST return a JSON object with a single key "segments" whose value is an arr
 Each element represents one travel segment with this structure:
 {
   "type": "flight|hotel|train|car|activity|other",
-  "origin": "city or IATA code",
-  "destination": "city or IATA code or null",
+  "origin": "city or IATA code — for car/taxi/transfer segments, the PICKUP point: use the full pickup address if the document gives one, never just the city",
+  "destination": "city or IATA code or null — for car/taxi/transfer segments, the DROP-OFF point: use the hotel/venue name or full address if the document gives one, never just the city",
   "carrier": "airline/hotel/operator name and number",
   "flight_iata": "IATA flight code only e.g. BA0579 or null",
   "departs_at": "YYYY-MM-DDTHH:MM:00",
@@ -100,8 +100,8 @@ Each element represents one travel segment with this structure:
     "train_number": "e.g. EC 37 or null",
     "coach": "coach/carriage number or null",
     "class": "1st or 2nd or null",
-    "address": "full street address for hotels or null",
-    "phone": "hotel phone or null",
+    "address": "full street address for hotels; for car/taxi/transfer segments, the pickup address (mirrors origin) — full street address or null",
+    "phone": "hotel or transfer/activity provider phone, or null",
     "checkin_time": "HH:MM local e.g. 15:00 or null",
     "checkout_time": "HH:MM local e.g. 12:00 or null",
     "room_type": "e.g. 1 Queen Studio Suite or null",
@@ -114,6 +114,7 @@ Each element represents one travel segment with this structure:
   }
 }
 Rules:
+- For car/taxi/transfer/private-transfer bookings: ALWAYS use the document's Pickup Point / "How to get there" text for origin (not just the city), and the Drop Off Point (hotel/venue name, or its address) for destination. If a Pickup Point gives a full street address, copy it into origin AND meta.address — do not collapse it down to a bare city name.
 - Extract EVERY segment — all flights each leg separately, each train leg separately, hotel check-in, transfers
 - A 4-flight itinerary MUST produce 4 segment objects. A 2-leg train MUST produce 2 segment objects.
 - For hotels: departs_at = check-in datetime, arrives_at = check-out datetime
@@ -467,6 +468,7 @@ class IngestResponse(BaseModel):
     ok: bool
     message_id: str
     trip_id: Optional[str] = None
+    trip_created: bool = False
     segments_created: int = 0
     parse_status: str = "ok"
     error: Optional[str] = None
@@ -809,15 +811,19 @@ async def upload_pdf(
         raw.parse_status = "no_segments"; db.commit()
         return IngestResponse(ok=True, message_id=message_id, parse_status="no_segments", segments_created=0)
 
-    # ── Find or match trip ────────────────────────────────────────────────────
+    # ── Find or auto-create trip ────────────────────────────────────────────────
+    trip_created = False
     if not trip_id:
         trip = find_best_trip(db, segments_data, user_id=user["id"])
         trip_id = trip.id if trip else None
-
     if not trip_id:
-        raw.parse_status = "failed"; db.commit()
-        return IngestResponse(ok=False, message_id=message_id, parse_status="failed",
-                              error="Could not match PDF to a trip — create a trip first")
+        # No trip given (e.g. uploaded from the home screen with nothing selected) and
+        # nothing close enough by date — auto-create + auto-name a trip from this PDF's
+        # own segments, same as the forwarded-email ingest path already does. Used to
+        # hard-fail here with "create a trip first"; that's the dead end this replaces.
+        trip = create_trip_from_segments(db, segments_data, user_id=user["id"], lang=user.get("language") or "en")
+        trip_id = trip.id
+        trip_created = True
 
     raw.trip_id = trip_id
     cols = Segment.__table__.columns.keys()
@@ -840,4 +846,4 @@ async def upload_pdf(
         lang=user.get("language") or "en",
     )
 
-    return IngestResponse(ok=True, message_id=message_id, trip_id=trip_id, segments_created=created)
+    return IngestResponse(ok=True, message_id=message_id, trip_id=trip_id, trip_created=trip_created, segments_created=created)

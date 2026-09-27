@@ -110,6 +110,14 @@ tr.userrow:hover td{background:var(--paper2)}
       <tbody id="activityBody"></tbody>
     </table>
   </div>
+
+  <div class="section open" id="langWishesSection">
+    <h2>Language wishes <span style="font-weight:400;color:var(--ink3);font-size:12px">— languages users have asked for (Settings → Wish a language)</span></h2>
+    <table>
+      <thead><tr><th>Language</th><th>Users wished</th></tr></thead>
+      <tbody id="langWishesBody"></tbody>
+    </table>
+  </div>
 </div>
 
 <div id="modalBack" onclick="if(event.target===this) closeModal()">
@@ -136,7 +144,7 @@ async function boot() {
   }
   document.getElementById('gate').style.display = 'none';
   document.getElementById('app').style.display = 'block';
-  loadStats(); loadUsers(); loadEmails(); loadActivity();
+  loadStats(); loadUsers(); loadEmails(); loadActivity(); loadLanguageWishes();
 }
 
 async function loadActivity() {
@@ -148,6 +156,20 @@ async function loadActivity() {
       <td class="mono">${esc(e.actor_email || '—')}</td>
       <td class="mono">${esc(e.target_email || '—')}</td>
       <td>${esc(e.detail || '')}</td>
+    </tr>`).join('');
+}
+
+async function loadLanguageWishes() {
+  const rows = await api('/api/admin/language-wishes');
+  const body = document.getElementById('langWishesBody');
+  if (!rows.length) {
+    body.innerHTML = `<tr><td colspan="2" style="color:var(--ink3)">No language wishes yet.</td></tr>`;
+    return;
+  }
+  body.innerHTML = rows.map(r => `
+    <tr>
+      <td>${esc(r.language_name)} <span class="mono" style="color:var(--ink3)">(${esc(r.language_code)})</span></td>
+      <td>${r.count}</td>
     </tr>`).join('');
 }
 

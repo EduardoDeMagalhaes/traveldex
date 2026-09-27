@@ -55,6 +55,18 @@
   }
 }
 body{font-family:var(--sans);background:var(--paper);color:var(--ink);min-height:100vh;font-size:14px;line-height:1.6}
+/* Trip-color shimmer: a faint, slowly-pulsing wash of the active trip's
+   color behind the whole page (not just the hero), so the app reads as
+   "themed" rather than just tinting one banner. Negative z-index keeps it
+   below all normal-flow content (.main etc.) regardless of their own
+   z-index/position, so it never needs per-element opt-in. */
+body::before{content:'';position:fixed;inset:0;z-index:-1;pointer-events:none;
+  opacity:0;transition:opacity .6s ease;
+  background:
+    radial-gradient(ellipse 900px 650px at 10% -10%, var(--accent-shimmer,transparent) 0%, transparent 60%),
+    radial-gradient(ellipse 800px 600px at 105% 105%, var(--accent-shimmer,transparent) 0%, transparent 58%)}
+body.has-trip-theme::before{opacity:1;animation:shimmerPulse 7s ease-in-out infinite}
+@keyframes shimmerPulse{0%,100%{opacity:.55}50%{opacity:1}}
 
 /* ── HEADER ── */
 .hdr{position:sticky;top:0;z-index:100;background:var(--paper);border-bottom:1px solid var(--paper3);
@@ -99,6 +111,7 @@ body{font-family:var(--sans);background:var(--paper);color:var(--ink);min-height
 .sidebar-item.active{background:var(--paper);border-left-color:var(--accent)}
 .sidebar-item-name{font-size:13px;font-weight:500;color:var(--ink);
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sidebar-item-dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;flex:0 0 auto;vertical-align:middle}
 .sidebar-item.active .sidebar-item-name{color:var(--accent)}
 .sidebar-item-date{font-size:11px;color:var(--ink3);margin-top:1px}
 .sidebar-item-seg{font-size:10px;color:var(--ink4);margin-top:1px}
@@ -183,7 +196,8 @@ body{font-family:var(--sans);background:var(--paper);color:var(--ink);min-height
 
   /* ── Form grid: single column ── */
   .form-grid{grid-template-columns:1fr}
-  .form-input{font-size:16px} /* prevent iOS zoom on focus */
+  .form-input{font-size:16px!important} /* prevent iOS zoom on focus (!important: base .form-input rule later in file also sets font-size and was winning by source order) */
+  #plannerInput,#editAssistInput,.nl-input{font-size:16px!important}
 
   /* ── Edit assist dialog in modal ── */
   .edit-assist-msg{font-size:13px}
@@ -207,29 +221,75 @@ body{font-family:var(--sans);background:var(--paper);color:var(--ink);min-height
   .seg-detail .det-lbl{font-size:9px}
 }
 
-/* ── Mobile FAB (floating + Add segment button) ── */
-#mobFab{
+/* ── Mobile action bar (3 ways to add: AI / manual / upload) ──
+   Replaces the old single "+ Add segment" FAB. That FAB did one thing (manual
+   add) while the home screen separately offered AI-plan and PDF-upload cards
+   up top — two different "add" affordances on screen at once, and the FAB
+   dead-ended with "create a trip first" outside a trip. This bar is the one
+   place for all three, and each one now auto-creates a trip if none is
+   selected — see openAddSeg()/triggerPdfUpload(). */
+/* Collapsed by default: a single small round toggle bottom-right. Tapping
+   it reveals the 3 action buttons stacked above it (least-used action —
+   manual add — first, most useful — AI / upload — closer to the thumb is
+   not critical here since all 3 are one tap away); tapping again, tapping
+   a scrim behind them, or picking an action collapses it back down so it
+   doesn't sit on screen taking space all the time. */
+#mobFabBar{
   display:none;
-  position:fixed;bottom:20px;right:16px;z-index:150;
-  background:var(--ink);color:var(--paper);
-  border:none;border-radius:28px;
-  padding:13px 20px;font-family:var(--sans);font-size:14px;font-weight:600;
-  box-shadow:0 4px 16px rgba(0,0,0,.22);cursor:pointer;
-  align-items:center;gap:8px;
-  transition:transform .15s,box-shadow .15s;
+  position:fixed;bottom:16px;right:16px;z-index:150;
+  flex-direction:column;align-items:flex-end;gap:10px;
 }
-#mobFab:active{transform:scale(.96);box-shadow:0 2px 8px rgba(0,0,0,.18)}
+#mobFabBar .mob-fab-actions{
+  display:flex;flex-direction:column;align-items:stretch;gap:8px;
+  opacity:0;pointer-events:none;transform:translateY(6px);
+  transition:opacity .15s,transform .15s;
+}
+#mobFabBar.expanded .mob-fab-actions{opacity:1;pointer-events:auto;transform:translateY(0)}
+#mobFabBar .mob-fab-btn{
+  display:flex;flex-direction:row;align-items:center;justify-content:flex-start;gap:8px;
+  background:var(--ink);color:var(--paper);
+  border:none;border-radius:24px;
+  padding:10px 18px 10px 14px;font-family:var(--sans);white-space:nowrap;
+  box-shadow:0 4px 16px rgba(0,0,0,.22);cursor:pointer;
+  transition:transform .15s,box-shadow .15s;
+  align-self:flex-end;
+}
+#mobFabBar .mob-fab-btn:active{transform:scale(.96);box-shadow:0 2px 8px rgba(0,0,0,.18)}
+#mobFabBar .mob-fab-icon{font-size:16px;line-height:1}
+#mobFabBar .mob-fab-label{font-size:13px;font-weight:600}
+#mobFabToggle{
+  width:52px;height:52px;border-radius:50%;border:none;
+  background:var(--grad);color:#fff;font-size:24px;line-height:1;
+  box-shadow:0 4px 16px rgba(0,0,0,.28);cursor:pointer;
+  transition:transform .2s ease;
+}
+#mobFabBar.expanded #mobFabToggle{transform:rotate(45deg)}
+#mobFabScrim{background:rgba(0,0,0,.18)}
 @media(max-width:700px){
-  #mobFab{display:flex}
-  /* hide the header + Add segment on mobile (FAB replaces it) */
+  #mobFabBar{display:flex}
+  /* hide the header + Add segment on mobile (bar replaces it) */
   .hdr-right .btn-primary{display:none}
+  /* the home screen's own AI/upload/new-trip cards would now duplicate the
+     bar that's visible on every screen including home — hide them on
+     mobile only; desktop has no bottom bar, so it keeps the cards */
+  .home-actions{display:none}
 }
 
 /* ── TRIP HERO ── */
 .trip-hero{background:var(--grad);border-radius:20px;padding:26px 24px 22px;margin-bottom:1.5rem;
   position:relative;overflow:hidden;box-shadow:var(--shadow-md)}
+.hero-edit-btn{position:absolute;top:14px;right:14px;z-index:2;width:34px;height:34px;
+  border-radius:50%;border:none;background:rgba(255,255,255,.22);backdrop-filter:blur(4px);
+  color:#fff;font-size:15px;display:flex;align-items:center;justify-content:center;cursor:pointer}
+.hero-edit-btn:hover{background:rgba(255,255,255,.34)}
+.hero-edit-btn:active{transform:scale(.94)}
 .trip-hero::after{content:'✈';position:absolute;right:-10px;bottom:-30px;font-size:130px;
   color:#fff;opacity:.12;transform:rotate(-18deg);pointer-events:none;line-height:1}
+.trip-hero.has-cover::after{display:none}
+.et-cover-row{display:flex;align-items:center;gap:12px}
+.et-cover-preview{width:84px;height:52px;border-radius:8px;flex:0 0 auto;
+  background:var(--grad);background-size:cover;background-position:center;
+  border:1px solid var(--paper3)}
 .trip-hero #calBtn{background:rgba(255,255,255,.16);border-color:rgba(255,255,255,.4);color:#fff}
 .trip-hero #calBtn:hover{background:rgba(255,255,255,.28)}
 /* ── TRIP BAR ── */
@@ -256,9 +316,9 @@ body{font-family:var(--sans);background:var(--paper);color:var(--ink);min-height
 /* ── STATUS BAR ── */
 .status{display:flex;gap:0;margin-bottom:1.75rem;background:var(--paper);
   border:1px solid var(--paper3);border-radius:var(--r);overflow:hidden;box-shadow:var(--shadow-sm)}
-.status-item{flex:1;padding:12px 14px;border-right:1px solid var(--paper3)}
+.status-item{flex:1;min-width:0;padding:12px 14px;border-right:1px solid var(--paper3)}
 .status-item:last-child{border-right:none}
-.status-lbl{font-size:10px;text-transform:uppercase;letter-spacing:.08em;color:var(--ink3);font-weight:500}
+.status-lbl{font-size:10px;text-transform:uppercase;letter-spacing:.08em;color:var(--ink3);font-weight:500;white-space:normal}
 .status-val{font-size:14px;font-weight:500;color:var(--ink);margin-top:1px}
 .status-val.accent{color:var(--accent)}
 
@@ -508,6 +568,21 @@ body{font-family:var(--sans);background:var(--paper);color:var(--ink);min-height
 .profile-save:disabled{opacity:.5;cursor:not-allowed}
 .profile-saved{font-size:12px;color:var(--green);margin-left:10px;opacity:0;transition:opacity .3s}
 .profile-saved.show{opacity:1}
+.trip-color-rows{display:flex;flex-direction:column;gap:8px}
+.trip-color-row{display:flex;align-items:center;gap:10px}
+.trip-color-dot{width:20px;height:20px;border-radius:50%;flex:0 0 auto;box-shadow:inset 0 0 0 1px rgba(0,0,0,.08)}
+.trip-color-row .form-input{max-width:240px}
+.trip-color-picker{display:flex;flex-wrap:wrap;gap:10px}
+.trip-color-swatch{width:32px;height:32px;border-radius:50%;border:2px solid transparent;cursor:pointer;
+  box-shadow:inset 0 0 0 1px rgba(0,0,0,.08);padding:0;transition:transform .1s}
+.trip-color-swatch:active{transform:scale(.92)}
+.trip-color-swatch.sel{border-color:var(--ink);box-shadow:0 0 0 2px var(--paper),0 0 0 4px var(--ink)}
+.trip-color-none{background:var(--paper2);color:var(--ink3);font-size:14px;display:flex;align-items:center;justify-content:center}
+.lang-wish-chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.lang-wish-chip{display:inline-flex;align-items:center;gap:6px;background:var(--paper2);border:1px solid var(--paper3);
+  border-radius:16px;padding:5px 8px 5px 12px;font-size:13px;color:var(--ink2)}
+.lang-wish-chip button{border:none;background:none;color:var(--ink3);font-size:15px;line-height:1;cursor:pointer;padding:0 2px}
+.lang-wish-chip button:hover{color:var(--red,#b03030)}
 .profile-anchor-nav{display:flex;gap:0;border-bottom:1px solid var(--paper3);margin-bottom:28px}
 .profile-anchor-nav a{font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.06em;color:var(--ink3);text-decoration:none;padding:8px 14px 9px;border-bottom:2px solid transparent;transition:color .15s,border-color .15s}
 .profile-anchor-nav a:hover{color:var(--ink)}
@@ -592,8 +667,14 @@ body{font-family:var(--sans);background:var(--paper);color:var(--ink);min-height
 .modal{background:var(--paper);border-radius:20px;padding:20px 18px;width:100%;max-width:460px;
   border:1px solid var(--paper3);max-height:88vh;overflow-y:auto;box-shadow:var(--shadow-md);
   animation:slideUp .2s ease both}
+.modal{position:relative}
+.modal-close{position:absolute;top:14px;right:14px;width:30px;height:30px;border:none;
+  background:var(--paper2);border-radius:50%;display:flex;align-items:center;justify-content:center;
+  font-size:17px;line-height:1;color:var(--ink3);cursor:pointer;z-index:1}
+.modal-close:hover{background:var(--paper3);color:var(--ink)}
+@media(max-width:700px){.modal-close{top:16px;right:14px}}
 @keyframes slideUp{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:translateY(0)}}
-.modal-title{font-family:var(--serif);font-size:18px;letter-spacing:-.02em;margin-bottom:12px}
+.modal-title{font-family:var(--serif);font-size:18px;letter-spacing:-.02em;margin-bottom:12px;padding-right:34px}
 .form-row{margin-bottom:9px}
 .form-label{font-size:10px;text-transform:uppercase;letter-spacing:.08em;color:var(--ink3);
   font-weight:500;display:block;margin-bottom:5px}
@@ -805,7 +886,15 @@ body{font-family:var(--sans);background:var(--paper);color:var(--ink);min-height
 </header>
 <input type="file" id="pdfFileInput" accept=".pdf,application/pdf" onchange="handlePdfFile(this.files[0])">
 <div class="mob-overlay" id="mobOverlay" onclick="toggleSidebar()"></div>
-<button id="mobFab" onclick="openAddSeg()" data-i18n="nav.add_segment_fab">＋ Add segment</button>
+<div id="mobFabBar">
+  <div class="mob-fab-actions" id="mobFabActions">
+    <button class="mob-fab-btn" onclick="fabAction('openPlanner')"><span class="mob-fab-icon">✦</span><span class="mob-fab-label" data-i18n="fab.ai">AI</span></button>
+    <button class="mob-fab-btn" onclick="fabAction('openAddSeg')"><span class="mob-fab-icon">＋</span><span class="mob-fab-label" data-i18n="fab.manual">Manual</span></button>
+    <button class="mob-fab-btn" onclick="fabAction('triggerPdfUpload')"><span class="mob-fab-icon">📄</span><span class="mob-fab-label" data-i18n="fab.upload">Upload</span></button>
+  </div>
+  <button id="mobFabToggle" onclick="toggleFabBar()" aria-label="Add" data-i18n-title="common.add" title="Add">＋</button>
+</div>
+<div class="mob-overlay" id="mobFabScrim" onclick="collapseFabBar()"></div>
 
 <div class="app">
 <nav class="sidebar" id="sidebar">
@@ -848,6 +937,7 @@ body{font-family:var(--sans);background:var(--paper);color:var(--ink);min-height
 
   <!-- TRIP HERO -->
   <div class="trip-hero" id="tripHero">
+    <button class="hero-edit-btn" onclick="openEditTrip()" title="Edit trip" data-i18n-title="nav.edit_trip" aria-label="Edit trip">✎</button>
     <div class="trip-bar" id="tripBar">
       <div style="position:relative">
         <span class="trip-name" id="tripName" onclick="openEditTrip()" title="Edit trip" data-i18n-title="nav.edit_trip">—</span>
@@ -890,7 +980,6 @@ body{font-family:var(--sans);background:var(--paper);color:var(--ink);min-height
     <div class="status-item"><div class="status-lbl" data-i18n="trip.status_departs">🛫 Departs</div><div class="status-val" id="sDep">—</div></div>
     <div class="status-item"><div class="status-lbl" data-i18n="trip.status_returns">🛬 Returns</div><div class="status-val" id="sRet">—</div></div>
     <div class="status-item"><div class="status-lbl" data-i18n="trip.status_segments">📋 Segments</div><div class="status-val" id="sSeg">0</div></div>
-    <div class="status-item"><div class="status-lbl" data-i18n="trip.status_next">➜ Next up</div><div class="status-val accent" id="sNext">—</div></div>
   </div>
 
   <!-- TIMELINE -->
@@ -900,8 +989,9 @@ body{font-family:var(--sans);background:var(--paper);color:var(--ink);min-height
 </div><!-- .app -->
 
 <!-- ══════════ ADD / EDIT SEGMENT MODAL ══════════ -->
-<div class="overlay" id="segOverlay">
+<div class="overlay" id="segOverlay" onclick="if(event.target===this)closeSegModal()">
 <div class="modal">
+  <button class="modal-close" onclick="closeSegModal()" aria-label="Close">×</button>
   <div class="modal-title" id="segModalTitle">Add segment</div>
   <div id="segFormFields">
   <div class="form-row">
@@ -1041,8 +1131,9 @@ body{font-family:var(--sans);background:var(--paper);color:var(--ink);min-height
 
 
 <!-- ══════════ SEGMENT DETAILS MODAL ══════════ -->
-<div class="overlay" id="segDetailsOverlay">
+<div class="overlay" id="segDetailsOverlay" onclick="if(event.target===this)closeSegDetails()">
 <div class="modal" style="max-width:480px">
+  <button class="modal-close" onclick="closeSegDetails()" aria-label="Close">×</button>
   <div class="modal-title" id="segDetailsTitle">Flight details</div>
   <div id="segDetailsBody" style="display:grid;grid-template-columns:repeat(2,1fr);gap:10px 16px;padding:4px 0 16px"></div>
   <div class="modal-footer">
@@ -1054,8 +1145,9 @@ body{font-family:var(--sans);background:var(--paper);color:var(--ink);min-height
 </div>
 
 <!-- ══════════ NEW TRIP MODAL ══════════ -->
-<div class="overlay" id="tripOverlay">
+<div class="overlay" id="tripOverlay" onclick="if(event.target===this)closeTripModal()">
 <div class="modal trip-modal">
+  <button class="modal-close" onclick="closeTripModal()" aria-label="Close">×</button>
   <div class="modal-title" data-i18n="trip.new_trip_modal_title">New trip</div>
   <div class="form-row">
     <label class="form-label" data-i18n="trip.trip_name">Trip name</label>
@@ -1097,8 +1189,9 @@ body{font-family:var(--sans);background:var(--paper);color:var(--ink);min-height
 </div>
 
 <!-- ══════════ MOVE SEGMENT MODAL ══════════ -->
-<div class="overlay" id="moveSegOverlay">
+<div class="overlay" id="moveSegOverlay" onclick="if(event.target===this)document.getElementById('moveSegOverlay').classList.remove('open')">
 <div class="modal" style="max-width:360px">
+  <button class="modal-close" onclick="document.getElementById('moveSegOverlay').classList.remove('open')" aria-label="Close">×</button>
   <div class="modal-title" data-i18n="seg.move_to">Move segment to…</div>
   <div id="moveTripList" style="margin:8px 0 16px;display:flex;flex-direction:column;gap:6px"></div>
   <div class="modal-footer">
@@ -1108,8 +1201,9 @@ body{font-family:var(--sans);background:var(--paper);color:var(--ink);min-height
 </div>
 
 <!-- ══════════ DATE GUARDRAIL MODAL ══════════ -->
-<div class="overlay" id="calendarOverlay">
+<div class="overlay" id="calendarOverlay" onclick="if(event.target===this)closeCalendarModal()">
   <div class="modal" style="max-width:480px">
+    <button class="modal-close" onclick="closeCalendarModal()" aria-label="Close">×</button>
     <div class="modal-title" data-i18n="cal.title">📅 Subscribe to calendar</div>
     <div id="calModalBody">
       <div class="cal-modal-section">
@@ -1142,8 +1236,9 @@ body{font-family:var(--sans);background:var(--paper);color:var(--ink);min-height
   </div>
 </div>
 
-<div class="overlay" id="welcomeOverlay">
+<div class="overlay" id="welcomeOverlay" onclick="if(event.target===this)closeWelcomeModal()">
   <div class="modal" style="max-width:440px">
+    <button class="modal-close" onclick="closeWelcomeModal()" aria-label="Close">×</button>
     <div class="modal-title">✦ Welcome to Traveldex</div>
     <div style="font-size:13px;color:var(--ink2);line-height:1.6">
       <p style="margin:0 0 14px">Three ways to build a trip — use whichever's fastest:</p>
@@ -1176,8 +1271,9 @@ body{font-family:var(--sans);background:var(--paper);color:var(--ink);min-height
   </div>
 </div>
 
-<div class="overlay" id="guardrailOverlay">
+<div class="overlay" id="guardrailOverlay" onclick="if(event.target===this)closeGuardrail()">
 <div class="modal" style="max-width:400px">
+  <button class="modal-close" onclick="closeGuardrail()" aria-label="Close">×</button>
   <div class="modal-title" id="guardrailTitle">⚠ Date outside trip range</div>
   <p id="guardrailMsg" style="font-size:13px;color:var(--text-secondary);margin:0 0 16px;white-space:pre-line"></p>
   <div id="guardrailActions" style="display:flex;flex-direction:column;gap:8px"></div>
@@ -1188,9 +1284,25 @@ body{font-family:var(--sans);background:var(--paper);color:var(--ink);min-height
 </div>
 
 <!-- ══════════ EDIT TRIP MODAL ══════════ -->
-<div class="overlay" id="editTripOverlay">
+<div class="overlay" id="editTripOverlay" onclick="if(event.target===this)closeEditTripModal()">
 <div class="modal trip-modal" style="max-width:480px">
-  <div class="modal-title">Edit trip</div>
+  <button class="modal-close" onclick="closeEditTripModal()" aria-label="Close">×</button>
+  <div class="modal-title" data-i18n="nav.edit_trip">Edit trip</div>
+  <div class="form-row">
+    <label class="form-label" data-i18n="trip.cover_photo_label">Cover photo</label>
+    <div class="et-cover-row">
+      <div class="et-cover-preview" id="etCoverPreview"></div>
+      <div style="display:flex;flex-direction:column;gap:6px">
+        <button type="button" class="btn btn-ghost btn-sm" onclick="triggerCoverUpload()" data-i18n="trip.change_photo">Change photo</button>
+        <button type="button" class="btn btn-ghost btn-sm" id="etCoverRemoveBtn" onclick="removeCoverPhoto()" style="display:none;color:var(--danger)" data-i18n="trip.remove_photo">Remove photo</button>
+      </div>
+      <input type="file" id="coverFileInput" accept="image/*" style="display:none" onchange="handleCoverFile(this.files[0])">
+    </div>
+  </div>
+  <div class="form-row">
+    <label class="form-label" data-i18n="trip.color_label">Trip color</label>
+    <div class="trip-color-picker" id="etColorPicker"></div>
+  </div>
   <div class="form-row">
     <label class="form-label">Trip name</label>
     <input class="form-input" id="etName" placeholder="Trip name">
@@ -1217,12 +1329,10 @@ body{font-family:var(--sans);background:var(--paper);color:var(--ink);min-height
     <label class="form-label">Notes / description</label>
     <textarea class="form-input" id="etDesc" placeholder="Notes…" rows="3" style="resize:vertical"></textarea>
   </div>
-  <div class="modal-footer" style="justify-content:space-between">
-    <button class="btn btn-danger btn-sm" onclick="deleteTrip()">Delete trip</button>
-    <div style="display:flex;gap:8px">
-      <button class="btn btn-ghost" onclick="closeEditTripModal()">Cancel</button>
-      <button class="btn btn-primary" onclick="updateTrip()">Save changes</button>
-    </div>
+  <div class="modal-footer">
+    <button class="btn btn-danger btn-sm" onclick="deleteTrip()" style="margin-right:auto">Delete trip</button>
+    <button class="btn btn-ghost" onclick="closeEditTripModal()">Cancel</button>
+    <button class="btn btn-primary" onclick="updateTrip()">Save changes</button>
   </div>
 </div>
 </div>
@@ -1281,7 +1391,7 @@ async function boot() {
   hideAuthScreen();
   renderUserPill();
   if (window.innerWidth <= 700) document.getElementById('mobMenuBtn').style.display = 'inline-flex';
-  if (window.innerWidth <= 700) document.getElementById('mobFab').style.display = 'flex';
+  if (window.innerWidth <= 700) document.getElementById('mobFabBar').style.display = 'flex';
   await loadCustomTypes();
   await loadTrips();
   await loadOrphans();
@@ -1294,7 +1404,8 @@ async function boot() {
 // Keeps the URL in sync with the open trip (see selectTrip/openHomeView),
 // restores it on load/refresh, and follows browser back/forward.
 async function routeFromLocation() {
-  const m = window.location.pathname.match(/^\/trip\/([^\/]+)\/?$/);
+  const path = window.location.pathname;
+  const m = path.match(/^\/trip\/([^\/]+)\/?$/);
   if (m) {
     const tripId = decodeURIComponent(m[1]);
     let trip = (trips || []).find(t => t.id === tripId);
@@ -1306,6 +1417,12 @@ async function routeFromLocation() {
     }
     if (trip) { await selectTrip(trip); return; }
   }
+  // Deep-link / refresh support for the other top-level views — previously
+  // only "/" and "/trip/:id" were understood, so refreshing while on
+  // Profile, Settings or the Inbox silently dropped you back on Home.
+  if (path === '/profile')  { openProfile();  return; }
+  if (path === '/settings') { openSettings(); return; }
+  if (path === '/inbox')    { openInbox();    return; }
   openHomeView();
 }
 window.addEventListener('popstate', () => { routeFromLocation(); });
@@ -1485,7 +1602,7 @@ async function doLogout() {
   if (ub) ub.style.display = 'none';
   await fetch(`${API}/api/auth/logout`, {method:'POST', credentials:'include'});
   currentUser = null;
-  trips = []; currentTrip = null;
+  trips = []; currentTrip = null; resetTripTheme();
   showAuthScreen();
   showLogin();
 }
@@ -1510,7 +1627,10 @@ async function loadUsageWidget() { /* moved to admin panel */ }
 
 // ── PROFILE PAGE ──────────────────────────────────────────────────────────────
 function openProfile() {
-  currentTrip = null;
+  if (window.location.pathname !== '/profile') {
+    window.history.pushState({}, '', '/profile');
+  }
+  currentTrip = null; resetTripTheme();
   closeSidebar();
   closeInbox();
   closeSettings();
@@ -1618,6 +1738,55 @@ function renderProfilePage(container) {
 
   loadSourceEmails();
   renderAvatarPicker();
+}
+
+// ── Trip color-coding ────────────────────────────────────────────────────
+// Fixed hex palette (must match TRIP_COLOR_PALETTE in auth.py) used as a
+// fallback before /me has loaded currentUser.trip_color_palette.
+const TRIP_PALETTE_FALLBACK = {"1":"#2563eb","2":"#16a34a","3":"#db2777","4":"#f59e0b","5":"#7c3aed"};
+const TRIP_LABEL_FALLBACK = {"1":"Business","2":"Family","3":"Friends","4":"Solo","5":"Other"};
+function tripColorHex(slot) {
+  if (!slot) return null;
+  return (currentUser && currentUser.trip_color_palette && currentUser.trip_color_palette[slot])
+    || TRIP_PALETTE_FALLBACK[slot] || null;
+}
+function tripColorLabel(slot) {
+  if (!slot) return '';
+  return (currentUser && currentUser.trip_color_labels && currentUser.trip_color_labels[slot])
+    || TRIP_LABEL_FALLBACK[slot] || '';
+}
+function renderTripColorRows() {
+  const el = document.getElementById('tripColorRows');
+  if (!el) return;
+  const palette = (currentUser && currentUser.trip_color_palette) || TRIP_PALETTE_FALLBACK;
+  el.innerHTML = Object.keys(palette).map(slot => `
+    <div class="trip-color-row">
+      <span class="trip-color-dot" style="background:${palette[slot]}"></span>
+      <input type="text" class="form-input" id="tcLabel${slot}" value="${(tripColorLabel(slot)||'').replace(/"/g,'&quot;')}" maxlength="30">
+    </div>`).join('');
+}
+async function saveTripColorLabels() {
+  const palette = (currentUser && currentUser.trip_color_palette) || TRIP_PALETTE_FALLBACK;
+  const labels = {};
+  Object.keys(palette).forEach(slot => {
+    const inp = document.getElementById('tcLabel' + slot);
+    if (inp) labels[slot] = inp.value.trim();
+  });
+  try {
+    const r = await fetch(`${API}/api/auth/trip-colors`, {
+      method: 'PATCH', credentials: 'include', headers: H, body: JSON.stringify({labels}),
+    });
+    if (!r.ok) { toast(t('profile.save_failed')); return; }
+    const res = await r.json();
+    currentUser = {...currentUser, ...res};
+    renderTripColorRows();
+    renderSidebar();
+    if (currentTrip) applyTripHeroCover(currentTrip);
+    const msg = document.getElementById('tripColorSavedMsg');
+    if (msg) { msg.classList.add('show'); setTimeout(() => msg.classList.remove('show'), 1800); }
+  } catch (e) {
+    toast(t('profile.save_failed'));
+  }
 }
 
 function renderAvatarPicker() {
@@ -2093,7 +2262,7 @@ function openSegDetails(id) {
       try {
         const d = new Date(iso);
         if (isNaN(d)) return null;
-        return d.toLocaleDateString('en-GB', {day:'numeric', month:'short', hour:'2-digit', minute:'2-digit'});
+        return d.toLocaleDateString(dateLocaleTag(), {day:'numeric', month:'short', hour:'2-digit', minute:'2-digit'});
       } catch(e) { return null; }
     };
     if (ai.website) {
@@ -2132,7 +2301,7 @@ function openSegDetails(id) {
     if (m.last_updated) {
       try {
         const lu = new Date(m.last_updated.replace(' ','T').replace(/Z$/,'+00:00'));
-        if (!isNaN(lu)) add('Data as of', lu.toLocaleDateString('en-GB',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}));
+        if (!isNaN(lu)) add('Data as of', lu.toLocaleDateString(dateLocaleTag(),{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}));
       } catch(e) {}
     }
   } else if (type === 'train') {
@@ -2248,7 +2417,10 @@ function renderInboxBadge() {
 }
 
 function openInbox() {
-  currentTrip = null;
+  if (window.location.pathname !== '/inbox') {
+    window.history.pushState({}, '', '/inbox');
+  }
+  currentTrip = null; resetTripTheme();
   closeSidebar();
   closeProfile();
   ['tripHero','tripBar','nlBar','statusBar','timeline'].forEach(id => {
@@ -2349,7 +2521,7 @@ async function assignOrphans(groupId, encodedIds) {
       // Create trip from first segment's data then assign
       const firstSeg = orphans.find(s => segIds.includes(s.id));
       const dest = firstSeg?.destination || 'Trip';
-      const month = firstSeg?.departs_at ? new Date(firstSeg.departs_at).toLocaleDateString('en',{month:'short',year:'numeric'}) : '';
+      const month = firstSeg?.departs_at ? new Date(firstSeg.departs_at).toLocaleDateString(dateLocaleTag(),{month:'short',year:'numeric'}) : '';
       const newTripName = month ? `${dest} · ${month}` : dest;
       const tr = await fetch(`${API}/api/trips/`, {
         method:'POST', credentials:'include', headers:{...H,'Content-Type':'application/json'},
@@ -2424,7 +2596,10 @@ function setTheme(t) {
 applyTheme(getTheme());
 
 function openSettings() {
-  currentTrip = null;
+  if (window.location.pathname !== '/settings') {
+    window.history.pushState({}, '', '/settings');
+  }
+  currentTrip = null; resetTripTheme();
   closeSidebar();
   closeInbox();
   closeProfile();
@@ -2488,7 +2663,115 @@ function renderSettingsPage(container) {
         </div>
       </div>
     </div>
+
+    <div class="profile-section">
+      <div class="profile-section-title">${t('settings.wish_language')}</div>
+      <p style="font-size:13px;color:var(--ink3);margin:0 0 14px;line-height:1.6;">${t('settings.wish_language_hint')}</p>
+      <div class="profile-field">
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+          <select class="form-input" id="langWishSelect" style="max-width:260px"></select>
+          <button class="btn btn-primary btn-sm" onclick="wishLanguage()" data-i18n="settings.wish_btn">Wish it</button>
+        </div>
+        <div id="langWishChips" class="lang-wish-chips"></div>
+      </div>
+    </div>
+
+    <div class="profile-section">
+      <div class="profile-section-title">${t('profile.trip_colors')}</div>
+      <p style="font-size:13px;color:var(--ink3);margin:0 0 16px;line-height:1.6;">${t('profile.trip_colors_hint')}</p>
+      <div id="tripColorRows" class="trip-color-rows"></div>
+      <div style="display:flex;align-items:center;gap:0;margin-top:14px">
+        <button class="profile-save" id="tripColorSaveBtn" onclick="saveTripColorLabels()">${t('common.save')}</button>
+        <span class="profile-saved" id="tripColorSavedMsg">${t('profile.saved')}</span>
+      </div>
+    </div>
   </div>`;
+  renderTripColorRows();
+  loadLanguageWishes();
+}
+
+// ── Language wishes ──────────────────────────────────────────────────────
+// Curated list of languages Traveldex doesn't support yet (en/de are the
+// only live UI languages) that a user can ask for. Keep codes lowercase
+// ISO 639-1; the backend only uses the code for de-duplication per user.
+const LANGUAGE_CATALOG = [
+  {code:'fr', name:'Français',   flag:'🇫🇷'},
+  {code:'it', name:'Italiano',   flag:'🇮🇹'},
+  {code:'es', name:'Español',    flag:'🇪🇸'},
+  {code:'pt', name:'Português',  flag:'🇵🇹'},
+  {code:'nl', name:'Nederlands', flag:'🇳🇱'},
+  {code:'pl', name:'Polski',     flag:'🇵🇱'},
+  {code:'tr', name:'Türkçe',     flag:'🇹🇷'},
+  {code:'ru', name:'Русский',    flag:'🇷🇺'},
+  {code:'uk', name:'Українська', flag:'🇺🇦'},
+  {code:'ar', name:'العربية',    flag:'🇸🇦'},
+  {code:'hi', name:'हिन्दी',      flag:'🇮🇳'},
+  {code:'zh', name:'中文',        flag:'🇨🇳'},
+  {code:'ja', name:'日本語',      flag:'🇯🇵'},
+  {code:'ko', name:'한국어',      flag:'🇰🇷'},
+  {code:'sv', name:'Svenska',    flag:'🇸🇪'},
+  {code:'da', name:'Dansk',      flag:'🇩🇰'},
+  {code:'no', name:'Norsk',      flag:'🇳🇴'},
+  {code:'fi', name:'Suomi',      flag:'🇫🇮'},
+  {code:'cs', name:'Čeština',    flag:'🇨🇿'},
+  {code:'el', name:'Ελληνικά',   flag:'🇬🇷'},
+  {code:'ro', name:'Română',     flag:'🇷🇴'},
+  {code:'hu', name:'Magyar',     flag:'🇭🇺'},
+];
+let _myLanguageWishes = [];
+
+async function loadLanguageWishes() {
+  try {
+    const r = await fetch(`${API}/api/language-wishes`, {credentials:'include', headers:H});
+    _myLanguageWishes = r.ok ? await r.json() : [];
+  } catch (e) {
+    _myLanguageWishes = [];
+  }
+  renderLangWishSelect();
+  renderLangWishChips();
+}
+function renderLangWishSelect() {
+  const sel = document.getElementById('langWishSelect');
+  if (!sel) return;
+  const wishedCodes = new Set(_myLanguageWishes.map(w => w.language_code));
+  const options = LANGUAGE_CATALOG.filter(l => !wishedCodes.has(l.code));
+  sel.innerHTML = options.map(l => `<option value="${l.code}" data-name="${l.name}">${l.flag} ${l.name}</option>`).join('')
+    || `<option value="">${t('settings.wish_all_wished')}</option>`;
+  sel.disabled = options.length === 0;
+}
+function renderLangWishChips() {
+  const el = document.getElementById('langWishChips');
+  if (!el) return;
+  if (!_myLanguageWishes.length) { el.innerHTML = ''; return; }
+  el.innerHTML = _myLanguageWishes.map(w => {
+    const meta = LANGUAGE_CATALOG.find(l => l.code === w.language_code);
+    return `<span class="lang-wish-chip">${meta ? meta.flag + ' ' : ''}${w.language_name}
+      <button type="button" onclick="removeLangWish('${w.language_code}')" aria-label="${t('common.remove')}">×</button></span>`;
+  }).join('');
+}
+async function wishLanguage() {
+  const sel = document.getElementById('langWishSelect');
+  if (!sel || !sel.value) return;
+  const opt = sel.options[sel.selectedIndex];
+  try {
+    const r = await fetch(`${API}/api/language-wishes`, {
+      method: 'POST', credentials: 'include', headers: H,
+      body: JSON.stringify({language_code: sel.value, language_name: opt.dataset.name}),
+    });
+    if (!r.ok) { toast(t('settings.wish_failed')); return; }
+    await loadLanguageWishes();
+    toast(t('settings.wish_saved'));
+  } catch (e) {
+    toast(t('settings.wish_failed'));
+  }
+}
+async function removeLangWish(code) {
+  try {
+    await fetch(`${API}/api/language-wishes/${encodeURIComponent(code)}`, {
+      method: 'DELETE', credentials: 'include', headers: H,
+    });
+  } catch (e) {}
+  await loadLanguageWishes();
 }
 
 async function chooseLanguage(lang) {
@@ -2510,7 +2793,7 @@ function openHomeView() {
   if (window.location.pathname !== '/') {
     window.history.pushState({}, '', '/');
   }
-  currentTrip = null;
+  currentTrip = null; resetTripTheme();
   const etb = document.getElementById('editTripBtn'); if (etb) etb.style.display = 'none';
   const asb = document.getElementById('addSegBtn'); if (asb) asb.style.display = 'none';
   closeSidebar();
@@ -2681,8 +2964,10 @@ function sidebarItem(tr) {
   const segCount = tr.segments ? tr.segments.length : '';
   const dates = (tr.start_date || tr.end_date)
     ? `${fmtShort(tr.start_date)||'?'} – ${fmtShort(tr.end_date)||'?'}` : t('sidebar.no_dates');
+  const dotHex = tripColorHex(tr.color_slot);
+  const dot = dotHex ? `<span class="sidebar-item-dot" style="background:${dotHex}" title="${(tripColorLabel(tr.color_slot)||'').replace(/"/g,'&quot;')}"></span>` : '';
   return `<div class="sidebar-item ${active}" onclick="sidebarSelect('${tr.id}')">
-    <div class="sidebar-item-name">${tr.name}</div>
+    <div class="sidebar-item-name">${dot}${tr.name}</div>
     <div class="sidebar-item-date">${dates}</div>
     ${segCount ? `<div class="sidebar-item-seg">${segCount} ${tc('shared.segment', segCount)}</div>` : ''}
   </div>`;
@@ -2699,7 +2984,7 @@ let currentFolder = null; // 'past' | 'future' | null
 function openFolder(which) {
   if (currentFolder === which) { closeFolderView(); renderSidebar(); return; }
   currentFolder = which;
-  currentTrip = null;
+  currentTrip = null; resetTripTheme();
   closeSidebar();
   closeInbox();
   closeProfile();
@@ -2793,14 +3078,15 @@ function appendStuckCard(message) {
 
 // ── PDF Upload ────────────────────────────────────────────────────────────────
 function triggerPdfUpload() {
-  if (!currentTrip) { toast(t('pdf.select_trip_first')); return; }
+  // No trip selected is fine now — the upload auto-creates and auto-names a
+  // trip from whatever the PDF turns out to contain, same as adding a segment
+  // manually with nothing selected.
   document.getElementById('pdfFileInput').click();
 }
 
 async function handlePdfFile(file) {
   if (!file) return;
   if (!file.name.toLowerCase().endsWith('.pdf')) { toast(t('pdf.select_pdf_file')); return; }
-  if (!currentTrip) { toast(t('pdf.select_trip_first')); return; }
 
   const prog = document.getElementById('pdfProgress');
   if (prog) { prog.style.display = 'block'; prog.textContent = t('pdf.parsing', {name: file.name}); }
@@ -2809,7 +3095,9 @@ async function handlePdfFile(file) {
     const form = new FormData();
     form.append('file', file);
 
-    const url = `${API}/api/emails/upload-pdf?trip_id=${encodeURIComponent(currentTrip.id)}`;
+    const url = currentTrip
+      ? `${API}/api/emails/upload-pdf?trip_id=${encodeURIComponent(currentTrip.id)}`
+      : `${API}/api/emails/upload-pdf`;
     const r = await fetch(url, { method: 'POST', credentials: 'include', body: form });
     const res = await r.json();
 
@@ -2820,10 +3108,10 @@ async function handlePdfFile(file) {
     } else if (res.parse_status === 'failed') {
       toast(t('pdf.process_failed', {error: res.error || t('pdf.unknown_error')}));
     } else if (res.segments_created > 0) {
-      toast(tc('pdf.segments_added', res.segments_created));
       await loadTrips();
-      const updated = trips.find(t => t.id === currentTrip.id);
-      if (updated) selectTrip(updated);
+      const updated = trips.find(t => t.id === res.trip_id) || (res.trip_id ? {id: res.trip_id} : null);
+      if (updated) await selectTrip(updated);
+      toast(res.trip_created ? tc('pdf.segments_added_new_trip', res.segments_created) : tc('pdf.segments_added', res.segments_created));
     }
   } catch(e) {
     toast(t('pdf.upload_failed') + ' [ERR13]: ' + e.message);
@@ -2866,6 +3154,23 @@ function copyCalUrl(elId) {
   navigator.clipboard.writeText(url).then(() => toast('URL copied to clipboard'));
 }
 
+function toggleFabBar() {
+  const bar = document.getElementById('mobFabBar');
+  const scrim = document.getElementById('mobFabScrim');
+  const expand = !bar.classList.contains('expanded');
+  bar.classList.toggle('expanded', expand);
+  if (scrim) scrim.classList.toggle('open', expand);
+}
+function collapseFabBar() {
+  document.getElementById('mobFabBar').classList.remove('expanded');
+  const scrim = document.getElementById('mobFabScrim');
+  if (scrim) scrim.classList.remove('open');
+}
+function fabAction(fnName) {
+  collapseFabBar();
+  window[fnName]();
+}
+
 function toggleSidebar() {
   document.getElementById('sidebar').classList.toggle('mob-open');
   document.getElementById('mobOverlay').classList.toggle('open');
@@ -2881,8 +3186,13 @@ async function selectTrip(trip) {
   if (window.location.pathname !== tripPath) {
     window.history.pushState({tripId: trip.id}, '', tripPath);
   }
-  const etb = document.getElementById('editTripBtn'); if (etb) etb.style.display = 'inline-flex';
-  const asb = document.getElementById('addSegBtn'); if (asb) asb.style.display = 'inline-flex';
+  // Only show these as top-of-page buttons on desktop; on mobile they'd
+  // duplicate the bottom action bar (fab.ai/fab.manual/fab.upload) and
+  // "Edit trip" is reachable by tapping the trip title instead.
+  if (window.innerWidth > 700) {
+    const etb = document.getElementById('editTripBtn'); if (etb) etb.style.display = 'inline-flex';
+    const asb = document.getElementById('addSegBtn'); if (asb) asb.style.display = 'inline-flex';
+  }
   const avTrip = document.getElementById('hdrAvatar');
   if (avTrip) avTrip.style.display = 'none';
   if (document.activeElement) document.activeElement.blur();
@@ -2909,16 +3219,12 @@ function renderMeta() {
   const locPart = trip.location ? `${trip.location} · ` : '';
   const datePart = [fmt(trip.start_date), fmt(trip.end_date)].filter(Boolean).join(' – ');
   document.getElementById('tripMeta').textContent = locPart + datePart;
+  applyTripHeroCover(trip);
   document.getElementById('statusBar').style.display = 'flex';
   document.getElementById('sDep').textContent = fmtShort(trip.start_date) || '—';
   document.getElementById('sRet').textContent = fmtShort(trip.end_date) || '—';
   const segs = trip.segments || [];
   document.getElementById('sSeg').textContent = segs.length;
-  if (trip.start_date) {
-    const diff = Math.ceil((new Date(trip.start_date) - new Date()) / 86400000);
-    document.getElementById('sNext').textContent =
-      diff > 0 ? `${diff}d` : diff === 0 ? t('trip.status_today') : t('trip.status_past');
-  }
   const review = segs.filter(s => s.parse_status === 'needs_review' || s.parse_status === 'failed');
   const rb = document.getElementById('reviewBanner');
   if (review.length) {
@@ -3032,12 +3338,16 @@ function renderTimeline() {
       const bLbl       = t(isConfirmed ? 'badge.confirmed' : (BADGE_LBL[s.parse_status] || 'badge.pending'));
       const nights     = isHotel && s.meta && s.meta.nights ? ` · ${tc('timeline.nights', s.meta.nights)}` : '';
 
-      // Route label
+      // Route label — truncated (full origin/destination can be a whole PDF
+      // address for car/taxi segments; the collapsed card is not the place
+      // to spell that out — tapping the card opens the full detail view).
       const orig  = s.origin      || '—';
       const dest  = s.destination || null;
-      const routeHtml = dest
-        ? `${orig}<span class="arr"> → </span>${dest}`
-        : orig;
+      const origShown = truncateText(orig, 40);
+      const destShown = dest ? truncateText(dest, 40) : null;
+      const routeHtml = destShown
+        ? `<span title="${(orig||'').replace(/"/g,'&quot;')}">${origShown}</span><span class="arr"> → </span><span title="${(dest||'').replace(/"/g,'&quot;')}">${destShown}</span>`
+        : `<span title="${(orig||'').replace(/"/g,'&quot;')}">${origShown}</span>`;
 
       // Time strip for flights/trains
       let timeStrip = '';
@@ -3116,9 +3426,75 @@ function renderTimeline() {
   tl.innerHTML = html;
 }
 
-function df(lbl, val) {
+// Cuts long text at a word boundary and adds an ellipsis. Booking PDFs often
+// spell out a full, redundant address (repeated postal codes, district names
+// tacked on twice) — shown in full it turns a small detail card into a wall
+// of wrapped text. The full text is never lost: callers keep it as the link
+// href and the title tooltip, this only shortens what's printed on screen.
+function truncateText(text, max) {
+  if (!text || text.length <= max) return text;
+  const cut = text.slice(0, max);
+  const lastSpace = cut.lastIndexOf(' ');
+  return (lastSpace > max * 0.6 ? cut.slice(0, lastSpace) : cut).trimEnd() + '…';
+}
+
+function escapeAttr(s) {
+  return String(s).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+// "more" link handler for a truncated Notes field: swaps in the full text
+// (stashed on the span's data-full attribute) and removes itself.
+function toggleNotesFull(btn) {
+  const span = btn.previousElementSibling;
+  if (span) span.textContent = span.dataset.full || span.textContent;
+  btn.remove();
+}
+
+// Renders text as a tappable map link: precise pin if we have geocoded
+// coordinates (from enrichment), otherwise a map search on the raw text —
+// still clickable, just less precise. Used anywhere an address/place name is
+// shown in a segment's detail card. Display text is truncated (full text
+// stays as the link target and hover tooltip) so one long address can't
+// stretch the whole card.
+function mapLink(text, lat, lon, maxChars) {
+  if (!text) return '';
+  const url = (lat && lon)
+    ? `https://www.openstreetmap.org/?mlat=${lat}&mlon=${lon}#map=17/${lat}/${lon}`
+    : `https://www.openstreetmap.org/search?query=${encodeURIComponent(text)}`;
+  const shown = truncateText(text, maxChars || 60);
+  return `<a href="${url}" target="_blank" rel="noopener" title="${text.replace(/"/g,'&quot;')}" style="color:var(--blue)">${shown}</a>`;
+}
+
+// Directions link between two points, opened in whatever maps app the
+// visitor's device treats as default: Apple Maps on iOS/iPadOS (falls back to
+// maps.apple.com in the browser if the app isn't installed), Google Maps
+// directions everywhere else. Prefers geocoded lat/lon (precise pin) over the
+// raw address text (map-provider geocoding, can drift) when both are known.
+function directionsHref(fromText, fromLat, fromLon, toText, toLat, toLon) {
+  const from = (fromLat && fromLon) ? `${fromLat},${fromLon}` : (fromText || '');
+  const to   = (toLat   && toLon)   ? `${toLat},${toLon}`     : (toText   || '');
+  const isIOS = /iP(hone|ad|od)/.test(navigator.userAgent || '');
+  return isIOS
+    ? `https://maps.apple.com/?saddr=${encodeURIComponent(from)}&daddr=${encodeURIComponent(to)}`
+    : `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(from)}&destination=${encodeURIComponent(to)}`;
+}
+
+// Inline route preview via Google's undocumented no-API-key embed
+// (google.com/maps?...&output=embed). This isn't an officially supported
+// endpoint — no key, no billing, but also no SLA, so it could stop working
+// if Google changes it. Cheapest way to get an actual visual route on the
+// page rather than only a tap-out link; swap for the official Maps Embed
+// API (needs a key + Google Cloud billing) if this ever breaks.
+function embedMapSrc(fromText, fromLat, fromLon, toText, toLat, toLon) {
+  const from = (fromLat && fromLon) ? `${fromLat},${fromLon}` : (fromText || '');
+  const to   = (toLat   && toLon)   ? `${toLat},${toLon}`     : (toText   || '');
+  return `https://www.google.com/maps?saddr=${encodeURIComponent(from)}&daddr=${encodeURIComponent(to)}&output=embed`;
+}
+
+function df(lbl, val, full) {
   if (!val && val !== 0) return '';
-  return `<div><div class="det-lbl">${lbl}</div><div class="det-val">${val}</div></div>`;
+  const style = full ? ' style="grid-column:1/-1"' : '';
+  return `<div${style}><div class="det-lbl">${lbl}</div><div class="det-val">${val}</div></div>`;
 }
 
 function detailFields(s) {
@@ -3161,7 +3537,7 @@ function detailFields(s) {
 
   // ── HOTEL ─────────────────────────────────────────────
   if (type === 'hotel') {
-    out += df('Address', s.address || m.address);
+    { const _hAddr = s.address || m.address; out += df('Address', _hAddr ? mapLink(_hAddr, m.lat, m.lon) : null); }
     out += df('Room', m.room_type);
     out += df('Check-in', m.checkin_time);
     out += df('Check-out', m.checkout_time);
@@ -3177,17 +3553,33 @@ function detailFields(s) {
 
   }
 
-  // ── TAXI ──────────────────────────────────────────────
-  if (type === 'taxi') {
-    out += df('Driver', m.driver);
-    out += df('Phone', m.phone);
+  // ── CAR / TAXI (rental car, private transfers) ─────────
+  if (type === 'car' || type === 'taxi') {
+    const pickupText  = s.origin || '';
+    const dropoffText = s.destination || '';
+    if (pickupText)  out += df('Pickup',   mapLink(pickupText, m.pickup_lat, m.pickup_lon));
+    if (dropoffText) out += df('Drop-off', mapLink(dropoffText, m.dropoff_lat, m.dropoff_lon));
+    if (pickupText && dropoffText) {
+      const dirUrl = directionsHref(pickupText, m.pickup_lat, m.pickup_lon, dropoffText, m.dropoff_lat, m.dropoff_lon);
+      const embedUrl = embedMapSrc(pickupText, m.pickup_lat, m.pickup_lon, dropoffText, m.dropoff_lat, m.dropoff_lon);
+      out += `<div style="grid-column:1/-1;margin-top:6px">
+        <iframe src="${embedUrl}" style="width:100%;height:220px;border:0;border-radius:10px" loading="lazy" referrerpolicy="no-referrer-when-downgrade"></iframe>
+        <a href="${dirUrl}" target="_blank" rel="noopener" class="btn btn-primary btn-sm" style="display:inline-flex;align-items:center;gap:6px;text-decoration:none;margin-top:8px">🗺️ ${t('seg.get_directions')}</a>
+      </div>`;
+    } else if (m.enrich_status === 'no_match') {
+      out += `<div style="grid-column:1/-1;padding:6px 10px;background:#fef3e8;border-radius:6px;font-size:12px;color:#9a6000;border:1px solid #f5d5b0">
+        📍 Couldn't find map coordinates for the pickup/drop-off yet
+      </div>`;
+    }
+    if (type === 'taxi') out += df('Driver', m.driver);
+    out += df('Phone', m.phone ? `<a href="tel:${m.phone}" style="color:inherit">${m.phone}</a>` : null);
     out += df('Dep timezone', s.departs_tz);
     out += df('Price', m.price);
     out += df('Confirmation', s.confirmation_ref);
   }
 
   // ── GENERIC (event / meeting / appointment / activity / other / custom) ─────
-  if (!['flight','train','hotel','taxi'].includes(type)) {
+  if (!['flight','train','hotel','taxi','car'].includes(type)) {
     const _addr = s.address || m.address;
     if (_addr) {
       const mapUrl = m.lat && m.lon
@@ -3204,7 +3596,13 @@ function detailFields(s) {
   }
 
   // ── UNIVERSAL ─────────────────────────────────────────
-  if (m.notes) out += df('Notes', m.notes);
+  if (m.notes) {
+    if (m.notes.length > 160) {
+      out += df('Notes', `<span class="notes-txt" data-full="${escapeAttr(m.notes)}">${truncateText(m.notes, 160)}</span> <a href="#" onclick="toggleNotesFull(this);return false;" style="color:var(--blue);white-space:nowrap">${t('seg.notes_more')}</a>`, true);
+    } else {
+      out += df('Notes', m.notes, true);
+    }
+  }
   if (s.parse_status === 'needs_review' || s.parse_status === 'failed') {
     out += `<div><div class="det-lbl">Status</div><div class="det-val warn">Needs manual review</div></div>`;
   }
@@ -3645,12 +4043,13 @@ function pickType(btn, type) {
 }
 
 function openAddSeg() {
-  if (!currentTrip) { toast('Create a trip first'); return; }
+  // No trip selected (e.g. tapped from the home screen) is fine now — saving
+  // the segment auto-creates and auto-names a trip for it server-side.
   editingSegId = null;
   document.getElementById('segModalTitle').textContent = t('seg.add_segment_title');
   document.getElementById('segSaveBtn').textContent    = t('seg.save_segment');
   clearSegForm();
-  document.getElementById('fDepDate').value = isoToDisplay(currentTrip.start_date || '');
+  document.getElementById('fDepDate').value = isoToDisplay((currentTrip && currentTrip.start_date) || '');
   document.getElementById('fDepTz').value   = 'Europe/Zurich';
   document.getElementById('segOverlay').classList.add('open');
   // no auto-focus on mobile
@@ -3731,7 +4130,7 @@ async function saveSeg() {
   const arrTime = parseTime(document.getElementById('fArrTime').value) || '00:00';
   const notes   = document.getElementById('fNotes').value.trim();
   const body = {
-    trip_id:          currentTrip.id,
+    trip_id:          currentTrip ? currentTrip.id : null,
     type:             currentType,
     origin:           document.getElementById('fFrom').value.trim() || null,
     address:          document.getElementById('fAddress').value.trim() || null,
@@ -3784,9 +4183,19 @@ async function saveSeg() {
     const method = editingSegId ? 'PATCH' : 'POST';
     const r = await fetch(url, {method, headers:H, body:JSON.stringify(body)});
     if (!r.ok) { toast('Error saving [ERR04] — check console'); console.error('[ERR04]', await r.text()); return; }
+    const savedSeg = await r.json();
     closeSegModal();
-    await selectTrip(currentTrip);
-    toast(editingSegId ? 'Segment updated' : 'Segment added');
+    if (!currentTrip) {
+      // First segment with no trip selected — the backend auto-created and
+      // auto-named a trip for it. Load it up so the user lands right on it.
+      await loadTrips();
+      const newTrip = trips.find(tr => tr.id === savedSeg.trip_id) || {id: savedSeg.trip_id};
+      await selectTrip(newTrip);
+      toast('Trip created — segment added');
+    } else {
+      await selectTrip(currentTrip);
+      toast(editingSegId ? 'Segment updated' : 'Segment added');
+    }
    });
   });
 }
@@ -3906,17 +4315,23 @@ function parseDate(raw) {
 });
 
 // ── HELPERS ───────────────────────────────────────────────────
+// Date locale tag matching the active app language, so displayed dates
+// (e.g. "2 Oct" vs "2. Okt.") follow whatever language the UI is in
+// rather than always rendering in English regardless of LOCALE (i18n.js).
+function dateLocaleTag() {
+  return (typeof LOCALE !== 'undefined' && LOCALE === 'de') ? 'de-CH' : 'en-GB';
+}
 function fmt(d) {
   if (!d) return '';
-  return new Date(d+'T12:00:00').toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'});
+  return new Date(d+'T12:00:00').toLocaleDateString(dateLocaleTag(),{day:'numeric',month:'short',year:'numeric'});
 }
 function fmtShort(d) {
   if (!d) return '';
-  return new Date(d+'T12:00:00').toLocaleDateString('en-GB',{day:'numeric',month:'short'});
+  return new Date(d+'T12:00:00').toLocaleDateString(dateLocaleTag(),{day:'numeric',month:'short'});
 }
 function fmtDay(d) {
-  if (d==='unknown') return 'Date unknown';
-  return new Date(d+'T12:00:00').toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'long'});
+  if (d==='unknown') return t('common.date_unknown') !== 'common.date_unknown' ? t('common.date_unknown') : 'Date unknown';
+  return new Date(d+'T12:00:00').toLocaleDateString(dateLocaleTag(),{weekday:'long',day:'numeric',month:'long'});
 }
 function toast(msg) {
   const el = document.createElement('div');
@@ -3970,6 +4385,24 @@ function flightDuration(dep_at,arr_at,dep_tz,arr_tz){
 }
 
 // ── EDIT TRIP ─────────────────────────────────────────────
+let _etColorSlot = null;
+function renderEtColorPicker() {
+  const el = document.getElementById('etColorPicker');
+  if (!el) return;
+  const palette = (currentUser && currentUser.trip_color_palette) || TRIP_PALETTE_FALLBACK;
+  const swatches = Object.keys(palette).map(slot => {
+    const sel = _etColorSlot === slot ? ' sel' : '';
+    return `<button type="button" class="trip-color-swatch${sel}" style="background:${palette[slot]}"
+      onclick="pickEtColor('${slot}')" title="${(tripColorLabel(slot)||'').replace(/"/g,'&quot;')}" aria-label="${(tripColorLabel(slot)||'').replace(/"/g,'&quot;')}"></button>`;
+  }).join('');
+  const noneSel = !_etColorSlot ? ' sel' : '';
+  el.innerHTML = swatches + `<button type="button" class="trip-color-swatch trip-color-none${noneSel}"
+    onclick="pickEtColor(null)" title="${t('trip.color_none')}" aria-label="${t('trip.color_none')}">✕</button>`;
+}
+function pickEtColor(slot) {
+  _etColorSlot = slot;
+  renderEtColorPicker();
+}
 function openEditTrip() {
   if (!currentTrip) { toast('No trip selected'); return; }
   document.getElementById('etName').value     = currentTrip.name || '';
@@ -3978,12 +4411,140 @@ function openEditTrip() {
   document.getElementById('etEnd').value      = isoToDisplay(currentTrip.end_date || '');
   document.getElementById('etCurrency').value = currentTrip.home_currency || 'CHF';
   document.getElementById('etDesc').value     = currentTrip.description || '';
+  refreshCoverPreview();
+  _etColorSlot = currentTrip.color_slot || null;
+  renderEtColorPicker();
   document.getElementById('editTripOverlay').classList.add('open');
   // no auto-focus on mobile
 }
 
 function closeEditTripModal() {
   document.getElementById('editTripOverlay').classList.remove('open');
+}
+
+// ── Trip cover photo (hero banner background) ──────────────────────────
+// Lighten/darken a "#rrggbb" hex by mixing it toward white (amt>0) or
+// black (amt<0), amt in [-1,1]. Used to turn one trip-color hex into a
+// 2-stop gradient instead of a single flat swatch.
+function resetTripTheme() {
+  document.documentElement.style.removeProperty('--grad');
+  document.documentElement.style.removeProperty('--accent');
+  document.documentElement.style.removeProperty('--accent-shimmer');
+  document.body.classList.remove('has-trip-theme');
+  const hero = document.getElementById('tripHero');
+  if (hero) hero.style.boxShadow = '';
+}
+function hexToRgba(hex, alpha) {
+  const n = parseInt(hex.slice(1), 16);
+  const r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+  return `rgba(${r},${g},${b},${alpha})`;
+}
+function shadeHex(hex, amt) {
+  const n = parseInt(hex.slice(1), 16);
+  let r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+  const mix = (c) => Math.max(0, Math.min(255, Math.round(amt > 0 ? c + (255 - c) * amt : c + c * amt)));
+  return `#${[mix(r), mix(g), mix(b)].map(v => v.toString(16).padStart(2, '0')).join('')}`;
+}
+function applyTripHeroCover(trip) {
+  const hero = document.getElementById('tripHero');
+  if (!hero) return;
+  if (trip && trip.cover_image) {
+    hero.style.backgroundImage =
+      `linear-gradient(180deg, rgba(20,18,30,.18), rgba(20,18,30,.58)), url('${trip.cover_image}')`;
+    hero.style.backgroundSize = 'cover';
+    hero.style.backgroundPosition = 'center';
+    hero.classList.add('has-cover');
+  } else {
+    hero.style.backgroundImage = '';
+    hero.style.backgroundSize = '';
+    hero.style.backgroundPosition = '';
+    hero.classList.remove('has-cover');
+  }
+  // Trip color-coding: recolor the accent gradient (hero banner when there's
+  // no photo, plus every button/element that already reads var(--grad) /
+  // var(--accent)) to this trip's chosen color, and ring the hero so a
+  // photo-covered banner still shows its color at a glance. Scoped to
+  // <html> inline style so it only overrides the theme's own --grad/--accent
+  // while this trip is open, and cleanly reverts via removeProperty.
+  const root = document.documentElement;
+  const hex = trip ? tripColorHex(trip.color_slot) : null;
+  if (hex) {
+    root.style.setProperty('--grad', `linear-gradient(135deg, ${shadeHex(hex,.35)} 0%, ${hex} 55%, ${shadeHex(hex,-.2)} 100%)`);
+    root.style.setProperty('--accent', hex);
+    root.style.setProperty('--accent-shimmer', hexToRgba(hex, .22));
+    document.body.classList.add('has-trip-theme');
+    hero.style.boxShadow = `inset 0 0 0 3px ${hex}`;
+  } else {
+    root.style.removeProperty('--grad');
+    root.style.removeProperty('--accent');
+    root.style.removeProperty('--accent-shimmer');
+    document.body.classList.remove('has-trip-theme');
+    hero.style.boxShadow = '';
+  }
+}
+function refreshCoverPreview() {
+  const prev = document.getElementById('etCoverPreview');
+  const rmBtn = document.getElementById('etCoverRemoveBtn');
+  if (!prev) return;
+  if (currentTrip && currentTrip.cover_image) {
+    prev.style.backgroundImage = `url('${currentTrip.cover_image}')`;
+    if (rmBtn) rmBtn.style.display = 'inline-flex';
+  } else {
+    prev.style.backgroundImage = '';
+    if (rmBtn) rmBtn.style.display = 'none';
+  }
+}
+function triggerCoverUpload() {
+  document.getElementById('coverFileInput').click();
+}
+async function handleCoverFile(file) {
+  if (!file || !currentTrip) return;
+  const fd = new FormData();
+  fd.append('file', file);
+  try {
+    // No explicit Content-Type header here: the browser needs to set its own
+    // multipart boundary for FormData bodies. Sending the shared JSON `H`
+    // headers (Content-Type: application/json) here broke that, so the
+    // server never even saw the file field — same as PDF upload's fetch.
+    const r = await fetch(`${API}/api/trips/${currentTrip.id}/cover`, {
+      method: 'POST', credentials: 'include', body: fd,
+    });
+    if (!r.ok) {
+      let detail = '';
+      try {
+        const body = (await r.json()).detail;
+        if (typeof body === 'string') detail = body;
+        else if (Array.isArray(body)) detail = body.map(e => e.msg || JSON.stringify(e)).join('; ');
+        else if (body) detail = JSON.stringify(body);
+      } catch (e) {}
+      toast(detail ? `${t('trip.cover_upload_failed')}: ${detail}` : t('trip.cover_upload_failed'));
+      return;
+    }
+    const res = await r.json();
+    currentTrip.cover_image = res.cover_image;
+    const idx = trips.findIndex(tr => tr.id === currentTrip.id);
+    if (idx >= 0) trips[idx] = {...trips[idx], cover_image: res.cover_image};
+    refreshCoverPreview();
+    applyTripHeroCover(currentTrip);
+    toast(t('trip.cover_updated'));
+  } catch (e) {
+    toast(t('trip.cover_upload_failed'));
+  } finally {
+    document.getElementById('coverFileInput').value = '';
+  }
+}
+async function removeCoverPhoto() {
+  if (!currentTrip) return;
+  try {
+    await fetch(`${API}/api/trips/${currentTrip.id}/cover`, {
+      method: 'DELETE', credentials: 'include', headers: H,
+    });
+  } catch (e) {}
+  currentTrip.cover_image = null;
+  const idx = trips.findIndex(tr => tr.id === currentTrip.id);
+  if (idx >= 0) trips[idx] = {...trips[idx], cover_image: null};
+  refreshCoverPreview();
+  applyTripHeroCover(currentTrip);
 }
 
 async function updateTrip() {
@@ -3996,6 +4557,7 @@ async function updateTrip() {
     end_date:     parseDate(document.getElementById('etEnd').value) || null,
     home_currency:document.getElementById('etCurrency').value.trim() || 'CHF',
     description:  document.getElementById('etDesc').value.trim() || null,
+    color_slot:   _etColorSlot || null,
   };
   const r = await fetch(`${API}/api/trips/${currentTrip.id}`, {
     method:'PATCH', credentials:'include', headers:H, body:JSON.stringify(body)
@@ -4310,7 +4872,7 @@ function renderCal(calId) {
   const el  = document.getElementById(calId);
   const y   = s.year, m = s.month;
   const today = new Date().toISOString().slice(0,10);
-  const monthName = new Date(y, m, 1).toLocaleString('en-GB', {month:'long', year:'numeric'});
+  const monthName = new Date(y, m, 1).toLocaleString(dateLocaleTag(), {month:'long', year:'numeric'});
   const first = new Date(y, m, 1).getDay(); // 0=Sun
   const startDow = (first + 6) % 7; // Mon=0
   const daysInMonth = new Date(y, m+1, 0).getDate();
@@ -4411,24 +4973,26 @@ function initPlanner() {
 
 function openPlanner() {
   // Show planner in main area even when trips exist
-  document.getElementById('tripName').textContent = 'Plan a trip';
+  const petb = document.getElementById('editTripBtn'); if (petb) petb.style.display = 'none';
+  const pasb = document.getElementById('addSegBtn'); if (pasb) pasb.style.display = 'none';
+  document.getElementById('tripName').textContent = t('planner.title').replace(/^✦\s*/, '');
   document.getElementById('tripMeta').textContent = '';
   document.getElementById('statusBar').style.display = 'none';
   document.getElementById('timeline').innerHTML = `
     <div class="planner" id="plannerPanel">
       <div class="planner-header">
         <div>
-          <div class="planner-title">✦ Plan a trip</div>
-          <div class="planner-sub">Tell me where you want to go</div>
+          <div class="planner-title">${t('planner.title')}</div>
+          <div class="planner-sub">${t('planner.subtitle')}</div>
         </div>
       </div>
       <div class="planner-thread" id="plannerThread">
-        <div class="planner-msg bot">Hi! Where would you like to go? Tell me destination, dates, and I'll help build the whole itinerary.</div>
+        <div class="planner-msg bot">${t('planner.greeting')}</div>
       </div>
       <div class="planner-input-row">
-        <input class="form-input" id="plannerInput" placeholder="e.g. Berlin 3–7 June, flying Swiss from Zurich…"
+        <input class="form-input" id="plannerInput" placeholder="${t('planner.input_placeholder')}"
           onkeydown="if(event.key==='Enter')plannerSend()" style="font-size:13px">
-        <button class="btn btn-primary" onclick="plannerSend()">Send</button>
+        <button class="btn btn-primary" onclick="plannerSend()">${t('common.send')}</button>
       </div>
     </div>`;
   initPlanner();

@@ -19,7 +19,7 @@ class SegmentBase(BaseModel):
     next_segment_id: Optional[str] = None
 
 class SegmentCreate(SegmentBase):
-    trip_id: str
+    trip_id: Optional[str] = None  # None = auto-create a trip from this segment (manual "first segment" flow)
     raw_email_id: Optional[str] = None
 
 class SegmentUpdate(SegmentBase):
@@ -51,6 +51,7 @@ class TripBase(BaseModel):
     home_currency: str = "CHF"
     location: Optional[str] = None
     description: Optional[str] = None
+    color_slot: Optional[str] = None
 
 class TripCreate(TripBase):
     pass
@@ -62,6 +63,7 @@ class TripUpdate(BaseModel):
     home_currency: Optional[str] = None
     location: Optional[str] = None
     description: Optional[str] = None
+    color_slot: Optional[str] = None
 
 class TripListOut(TripBase):
     """Lightweight trip summary for list endpoint — no segments embedded."""
@@ -69,13 +71,26 @@ class TripListOut(TripBase):
     id: str
     created_at: datetime
     calendar_token: Optional[str] = None
+    cover_image: Optional[str] = None
 
 class TripOut(TripBase):
     model_config = ConfigDict(from_attributes=True)
     id: str
     created_at: datetime
     calendar_token: Optional[str] = None
+    cover_image: Optional[str] = None
     segments: list[SegmentOut] = []
+
+class LanguageWishCreate(BaseModel):
+    language_code: str
+    language_name: str
+
+class LanguageWishOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: str
+    language_code: str
+    language_name: str
+    created_at: datetime
 
 class RawEmailOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)

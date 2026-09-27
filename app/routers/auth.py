@@ -24,6 +24,36 @@ FROM_EMAIL   = os.getenv("FROM_EMAIL", "trip.helper@emdm.ch")
 TOKEN_EXPIRY_HOURS = 24
 SUPPORTED_LANGUAGES = ("en", "de")  # also used by ProfileUpdate below
 
+# ── Trip color-coding ──────────────────────────────────────────────────────────
+# Fixed palette (hex is not user-editable — only the label attached to each
+# slot is, e.g. slot "1" renamed to "Business trip"). Keep in sync with
+# TRIP_PALETTE in static/index.html.
+TRIP_COLOR_PALETTE = {
+    "1": "#2563eb",  # blue
+    "2": "#16a34a",  # green
+    "3": "#db2777",  # rose
+    "4": "#f59e0b",  # amber
+    "5": "#7c3aed",  # violet
+}
+TRIP_COLOR_DEFAULT_LABELS = {
+    "1": "Business",
+    "2": "Family",
+    "3": "Friends",
+    "4": "Solo",
+    "5": "Other",
+}
+
+def _trip_color_labels(row) -> dict:
+    import json as _json
+    raw = row["trip_color_labels"] if row and "trip_color_labels" in row.keys() else None
+    labels = dict(TRIP_COLOR_DEFAULT_LABELS)
+    if raw:
+        try:
+            labels.update({k: v for k, v in _json.loads(raw).items() if k in TRIP_COLOR_PALETTE})
+        except Exception:
+            pass
+    return labels
+
 
 # ── helpers ────────────────────────────────────────────────────────────────────
 
@@ -234,7 +264,7 @@ async def me(request: Request, db: Session = Depends(get_db)):
         raise HTTPException(401, "Session expired")
 
     row = db.execute(
-        text("SELECT id, username, email, is_admin, home_city, home_airports, avatar_url, has_seen_welcome, language FROM users WHERE id=:id"),
+        text("SELECT id, username, email, is_admin, home_city, home_airports, avatar_url, has_seen_welcome, language, trip_color_labels FROM users WHERE id=:id"),
         {"id": user_id}
     ).mappings().fetchone()
     if not row:
@@ -250,6 +280,8 @@ async def me(request: Request, db: Session = Depends(get_db)):
         "avatar_url":       row["avatar_url"] or "",
         "has_seen_welcome": bool(row["has_seen_welcome"]),
         "language":         row["language"] or "en",
+        "trip_color_palette": TRIP_COLOR_PALETTE,
+        "trip_color_labels":  _trip_color_labels(row),
     }
 
 
@@ -413,7 +445,7 @@ async def upload_avatar(
     db: Session = Depends(get_db),
 ):
     import io, random, os as _os
-    from PIL import Image as _Image
+    from PIL import Image as _Image, ImageOps as _ImageOps
 
     token = request.cookies.get(COOKIE_NAME)
     if not token: raise HTTPException(401, "Not authenticated")
@@ -433,7 +465,8 @@ async def upload_avatar(
         if len(data) > 5 * 1024 * 1024:
             raise HTTPException(413, "Image too large — maximum 5 MB")
         try:
-            img = _Image.open(io.BytesIO(data)).convert("RGB")
+            img = _Image.open(io.BytesIO(data))
+            img = _ImageOps.exif_transpose(img).convert("RGB")  # respect iPhone EXIF rotation
             w, h = img.size
             m = min(w, h)
             left = (w - m) // 2; top = (h - m) // 2
@@ -484,3 +517,31 @@ async def pick_default_avatar(body: AvatarPickRequest, request: Request, db: Ses
                {"url": avatar_url, "now": now, "id": user_id})
     db.commit()
     return {"ok": True, "avatar_url": avatar_url}
+
+
+class TripColorLabelsUpdate(BaseModel):
+    labels: dict[str, str]
+
+@router.patch("/trip-colors")
+async def update_trip_color_labels(body: TripColorLabelsUpdate, request: Request, db: Session = Depends(get_db)):
+    """Rename the 5 fixed color slots (e.g. slot "2" -> "Family trip"). The
+    hex colors themselves are fixed (TRIP_COLOR_PALETTE) — only the label
+    each user attaches to a slot is customizable, so everyone sees the same
+    color for "their" business trips but can call it whatever they like."""
+    import json as _json
+    token = request.cookies.get(COOKIE_NAME)
+    if not token:
+        raise HTTPException(401, "Not authenticated")
+    user_id = decode_session(token)
+    if not user_id:
+        raise HTTPException(401, "Session expired")
+
+    labels = {k: (v or "").strip()[:30] for k, v in body.labels.items() if k in TRIP_COLOR_PALETTE and (v or "").strip()}
+    merged = dict(TRIP_COLOR_DEFAULT_LABELS)
+    merged.update(labels)
+
+    now = datetime.now(timezone.utc).isoformat()
+    db.execute(text("UPDATE users SET trip_color_labels=:v, updated_at=:now WHERE id=:id"),
+               {"v": _json.dumps(merged), "now": now, "id": user_id})
+    db.commit()
+    return {"trip_color_palette": TRIP_COLOR_PALETTE, "trip_color_labels": merged}

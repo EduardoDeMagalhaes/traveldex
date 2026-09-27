@@ -19,6 +19,7 @@ from app.routers import feedback
 from app.routers import custom_types
 from app.routers import admin
 from app.routers import airlines
+from app.routers import language_wishes
 
 Base.metadata.create_all(bind=engine)
 
@@ -40,11 +41,22 @@ def _run_migrations():
         if "calendar_token" not in cols and cols:
             conn.execute(text("ALTER TABLE users ADD COLUMN calendar_token TEXT"))
             conn.commit()
+        if "trip_color_labels" not in cols and cols:
+            conn.execute(text("ALTER TABLE users ADD COLUMN trip_color_labels TEXT"))
+            conn.commit()
     # trips table migrations
     trip_cols = [c["name"] for c in inspect(engine).get_columns("trips")] if inspect(engine).has_table("trips") else []
     if "calendar_token" not in trip_cols and trip_cols:
         with engine.connect() as conn:
             conn.execute(text("ALTER TABLE trips ADD COLUMN calendar_token TEXT"))
+            conn.commit()
+    if "cover_image" not in trip_cols and trip_cols:
+        with engine.connect() as conn:
+            conn.execute(text("ALTER TABLE trips ADD COLUMN cover_image TEXT"))
+            conn.commit()
+    if "color_slot" not in trip_cols and trip_cols:
+        with engine.connect() as conn:
+            conn.execute(text("ALTER TABLE trips ADD COLUMN color_slot TEXT"))
             conn.commit()
 
 _run_migrations()
@@ -87,6 +99,14 @@ async def auth_middleware(request: Request, call_next):
     if path.endswith(".ics") or path.endswith("/calendar-token"):
         return await call_next(request)
 
+    # Email-link-clicked, token-in-the-URL endpoints — "no session required, the
+    # token IS the auth" by design (source-email confirmation, orphan-segment
+    # one-click assignment). These are opened straight from an email client with
+    # no wp_session cookie, so they must be reachable without one; each verifies
+    # its own token server-side before doing anything.
+    if path == "/api/source-emails/verify" or path.startswith("/api/emails/resolve/"):
+        return await call_next(request)
+
     from fastapi.responses import JSONResponse
 
     # Check session cookie first
@@ -116,6 +136,7 @@ app.include_router(source_emails.router)
 app.include_router(feedback.router)
 app.include_router(custom_types.router)
 app.include_router(admin.router)
+app.include_router(language_wishes.router)
 app.include_router(airlines.router)
 logger.info("%d routers registered", len(app.routes))
 
@@ -175,6 +196,22 @@ async def trip_deep_link_route(trip_id: str):
     # the requested trip (or bounces to the auth screen / home view).
     return FileResponse(os.path.join(static_dir, "index.html"))
 
+# Profile / Settings / Inbox are also client-side-routed views (see
+# routeFromLocation() in index.html) — without a matching server route here,
+# refreshing on one of these paths hits StaticFiles directly, finds no such
+# file, and 404s instead of reopening the SPA on that view.
+@app.get("/profile", include_in_schema=False)
+async def profile_deep_link_route():
+    return FileResponse(os.path.join(static_dir, "index.html"))
+
+@app.get("/settings", include_in_schema=False)
+async def settings_deep_link_route():
+    return FileResponse(os.path.join(static_dir, "index.html"))
+
+@app.get("/inbox", include_in_schema=False)
+async def inbox_deep_link_route():
+    return FileResponse(os.path.join(static_dir, "index.html"))
+
 @app.get("/privacy", include_in_schema=False)
 async def privacy_route():
     return FileResponse(os.path.join(static_dir, "privacy.html"))
@@ -207,7 +244,7 @@ async def no_cache_html(request, call_next):
     response = await call_next(request)
     path = request.url.path
     if (
-        path in ("/", "/index.html")
+        path in ("/", "/index.html", "/profile", "/settings", "/inbox")
         or path.startswith("/trip/")
         or path.endswith(".html")
         or path.startswith("/locales/")
