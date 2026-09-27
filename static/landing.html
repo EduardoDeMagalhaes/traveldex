@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Traveldex — your whole trip, beautifully organised</title>
+<title data-i18n="landing.title">Traveldex — your whole trip, beautifully organised</title>
 <meta name="description" content="Flights, hotels, trains, activities and everything in between — Traveldex brings your travel plans together in one simple place. Free beta.">
 <link rel="canonical" href="https://traveldex.ch/">
 <link rel="icon" type="image/png" sizes="32x32" href="/img/favicon-32.png">
@@ -116,98 +116,100 @@ footer{padding:36px 0;font-size:13px;color:var(--ink3)}
 </head>
 <body>
 
+<script src="/js/i18n.js"></script>
+
 <header>
   <div class="wrap nav">
     <div class="brand"><img src="/img/logo-192.png" alt="Traveldex logo">Traveldex</div>
     <div class="nav-links">
-      <a href="/login">Sign in</a>
-      <a class="btn btn-primary" href="/register">Get started free</a>
+      <a href="/login" data-i18n="landing.nav_sign_in">Sign in</a>
+      <a class="btn btn-primary" href="/register" data-i18n="landing.nav_get_started">Get started free</a>
     </div>
   </div>
 </header>
 
 <main>
   <section class="hero wrap">
-    <span class="beta-badge">Free · Early beta</span>
-    <h1>Your whole trip. Beautifully organised.</h1>
-    <p>Flights, hotels, trains, activities and everything in between — Traveldex brings your travel plans together in one simple place. Forward your bookings, upload a PDF, or add the details yourself, and Traveldex turns them into a clear itinerary you can actually enjoy using.</p>
-    <div class="tagline">Plan less. Travel more.</div>
+    <span class="beta-badge" data-i18n="landing.badge">Free · Early beta</span>
+    <h1 data-i18n="landing.hero_title">Your whole trip. Beautifully organised.</h1>
+    <p data-i18n="landing.hero_desc">Flights, hotels, trains, activities and everything in between — Traveldex brings your travel plans together in one simple place. Forward your bookings, upload a PDF, or add the details yourself, and Traveldex turns them into a clear itinerary you can actually enjoy using.</p>
+    <div class="tagline" data-i18n="landing.tagline">Plan less. Travel more.</div>
     <div class="hero-ctas">
-      <a class="btn btn-primary" href="/register">Create free account</a>
-      <a class="btn btn-ghost" href="/login">Sign in</a>
+      <a class="btn btn-primary" href="/register" data-i18n="landing.cta_create_account">Create free account</a>
+      <a class="btn btn-ghost" href="/login" data-i18n="landing.cta_sign_in">Sign in</a>
     </div>
   </section>
 
   <section class="section plain wrap">
-    <h2>Everything for your trip, right where you need it.</h2>
-    <p class="sub">Travel plans rarely live in one place. A flight here, a hotel confirmation there, a restaurant booking somewhere else. Traveldex brings them together into one clear timeline — so your next step is always easy to find.</p>
+    <h2 data-i18n="landing.section1_title">Everything for your trip, right where you need it.</h2>
+    <p class="sub" data-i18n="landing.section1_sub">Travel plans rarely live in one place. A flight here, a hotel confirmation there, a restaurant booking somewhere else. Traveldex brings them together into one clear timeline — so your next step is always easy to find.</p>
   </section>
 
   <section class="section alt">
     <div class="wrap">
-      <h2>Add a booking. Traveldex does the organising.</h2>
-      <p class="sub">Forward a confirmation, upload a PDF or screenshot, or simply type what you have. Traveldex helps turn your bookings into structured travel plans, with the important details ready when you need them.</p>
+      <h2 data-i18n="landing.section2_title">Add a booking. Traveldex does the organising.</h2>
+      <p class="sub" data-i18n="landing.section2_sub">Forward a confirmation, upload a PDF or screenshot, or simply type what you have. Traveldex helps turn your bookings into structured travel plans, with the important details ready when you need them.</p>
       <div class="cards">
         <div class="card">
           <span class="emoji">📬</span>
-          <h3>Forward a booking email</h3>
-          <p>Send any flight, hotel, train or car-rental confirmation to your Traveldex address. It's parsed and added to the right trip automatically.</p>
+          <h3 data-i18n="landing.card1_title">Forward a booking email</h3>
+          <p data-i18n="landing.card1_desc">Send any flight, hotel, train or car-rental confirmation to your Traveldex address. It's parsed and added to the right trip automatically.</p>
         </div>
         <div class="card">
           <span class="emoji">📄</span>
-          <h3>Upload a PDF or screenshot</h3>
-          <p>Drop in a confirmation, ticket, or boarding pass image. Traveldex reads it and slots it into your itinerary.</p>
+          <h3 data-i18n="landing.card2_title">Upload a PDF or screenshot</h3>
+          <p data-i18n="landing.card2_desc">Drop in a confirmation, ticket, or boarding pass image. Traveldex reads it and slots it into your itinerary.</p>
         </div>
         <div class="card">
           <span class="emoji">✦</span>
-          <h3>Type what you have</h3>
-          <p>No confirmation to forward? Just describe it — dates, cities, what you booked — and Traveldex builds the entry for you.</p>
+          <h3 data-i18n="landing.card3_title">Type what you have</h3>
+          <p data-i18n="landing.card3_desc">No confirmation to forward? Just describe it — dates, cities, what you booked — and Traveldex builds the entry for you.</p>
         </div>
       </div>
     </div>
   </section>
 
   <section class="section wrap">
-    <h2>From departure to the little things in between.</h2>
-    <p class="sub">Flights and hotels are only part of a trip. Keep trains, transfers, rental cars, restaurants, activities, meetings and your own plans together in the same itinerary.</p>
+    <h2 data-i18n="landing.section3_title">From departure to the little things in between.</h2>
+    <p class="sub" data-i18n="landing.section3_sub">Flights and hotels are only part of a trip. Keep trains, transfers, rental cars, restaurants, activities, meetings and your own plans together in the same itinerary.</p>
     <div class="feat-list">
-      <div class="feat"><span class="dot"></span><span><b>One view per trip.</b> Everything merged into a single timeline, in order — flights, hotels, trains, activities, all of it.</span></div>
-      <div class="feat"><span class="dot"></span><span><b>Works over email.</b> No app to open mid-booking — just forward what you get from airlines and hotels.</span></div>
-      <div class="feat"><span class="dot"></span><span><b>Handles messy real life.</b> Multiple travelers, changed flights, and last-minute additions all land in the right place.</span></div>
-      <div class="feat"><span class="dot"></span><span><b>Private by default.</b> Your trips and inbox forwards are yours — see our <a href="/privacy">privacy policy</a>.</span></div>
+      <div class="feat"><span class="dot"></span><span data-i18n-html="landing.feat1_html"><b>One view per trip.</b> Everything merged into a single timeline, in order — flights, hotels, trains, activities, all of it.</span></div>
+      <div class="feat"><span class="dot"></span><span data-i18n-html="landing.feat2_html"><b>Works over email.</b> No app to open mid-booking — just forward what you get from airlines and hotels.</span></div>
+      <div class="feat"><span class="dot"></span><span data-i18n-html="landing.feat3_html"><b>Handles messy real life.</b> Multiple travelers, changed flights, and last-minute additions all land in the right place.</span></div>
+      <div class="feat"><span class="dot"></span><span data-i18n-html="landing.feat4_html"><b>Private by default.</b> Your trips and inbox forwards are yours — see our <a href="/privacy">privacy policy</a>.</span></div>
     </div>
   </section>
 
   <section class="section plain alt">
     <div class="wrap">
-      <h2>Your itinerary, always up to date.</h2>
-      <p class="sub">Plans change. Your itinerary should keep up. Edit your trip once and keep everything together — including your calendar, so your travel plans fit naturally into the rest of your life.</p>
+      <h2 data-i18n="landing.section4_title">Your itinerary, always up to date.</h2>
+      <p class="sub" data-i18n="landing.section4_sub">Plans change. Your itinerary should keep up. Edit your trip once and keep everything together — including your calendar, so your travel plans fit naturally into the rest of your life.</p>
     </div>
   </section>
 
   <section class="section plain wrap">
-    <h2>Let Traveldex help you plan.</h2>
-    <p class="sub">Already know where you want to go? Use the Traveldex assistant to create a trip, add details, enrich bookings and organise your plans without filling in every field manually.</p>
+    <h2 data-i18n="landing.section5_title">Let Traveldex help you plan.</h2>
+    <p class="sub" data-i18n="landing.section5_sub">Already know where you want to go? Use the Traveldex assistant to create a trip, add details, enrich bookings and organise your plans without filling in every field manually.</p>
   </section>
 
   <section class="cta-band">
     <div class="wrap">
-      <h2>Less time organising. More time looking forward to the trip.</h2>
-      <p>Traveldex keeps the practical side of travelling simple, so you can focus on where you're going — not where you saved the confirmation email.</p>
-      <a class="btn btn-primary" href="/register">Create your first trip</a>
+      <h2 data-i18n="landing.cta_band_title">Less time organising. More time looking forward to the trip.</h2>
+      <p data-i18n="landing.cta_band_desc">Traveldex keeps the practical side of travelling simple, so you can focus on where you're going — not where you saved the confirmation email.</p>
+      <a class="btn btn-primary" href="/register" data-i18n="landing.cta_band_button">Create your first trip</a>
     </div>
   </section>
 </main>
 
 <footer>
   <div class="wrap foot-row">
-    <div>© 2026 Traveldex — a project by Eduardo de Magalhães</div>
+    <div data-i18n="landing.footer_copyright">© 2026 Traveldex — a project by Eduardo de Magalhães</div>
     <div class="foot-links">
-      <a href="/privacy">Privacy</a>
-      <a href="/terms">Terms</a>
-      <a href="/cookies">Cookies</a>
-      <a href="/imprint">Imprint</a>
-      <a href="mailto:info@traveldex.ch">Contact</a>
+      <a href="/privacy" data-i18n="landing.footer_privacy">Privacy</a>
+      <a href="/terms" data-i18n="landing.footer_terms">Terms</a>
+      <a href="/cookies" data-i18n="landing.footer_cookies">Cookies</a>
+      <a href="/imprint" data-i18n="landing.footer_imprint">Imprint</a>
+      <a href="mailto:info@traveldex.ch" data-i18n="landing.footer_contact">Contact</a>
     </div>
   </div>
 </footer>

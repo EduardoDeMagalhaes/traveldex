@@ -137,11 +137,23 @@ def list_segments(trip_id: str, db: Session = Depends(get_db), user: dict = Depe
 
 @router.post("/", response_model=SegmentOut, status_code=201)
 def create_segment(body: SegmentCreate, bg: BackgroundTasks, db: Session = Depends(get_db), user: dict = Depends(get_current_user)):
-    trip = db.query(Trip).filter(Trip.id == body.trip_id).first()
-    if not trip:
-        raise HTTPException(404, "Trip not found")
-    if trip.user_id != user["id"]:
-        raise HTTPException(403, "Not your trip")
+    if body.trip_id:
+        trip = db.query(Trip).filter(Trip.id == body.trip_id).first()
+        if not trip:
+            raise HTTPException(404, "Trip not found")
+        if trip.user_id != user["id"]:
+            raise HTTPException(403, "Not your trip")
+    else:
+        # No trip given — this is the "add first segment" flow from the UI (no trip
+        # selected yet). Auto-create + auto-name a trip from this one segment, reusing
+        # the same naming logic the email/PDF ingest pipeline already uses, so manual
+        # entry and ingest behave consistently instead of dead-ending on "create a trip
+        # first". Deferred import: emails.py imports schedule_enrich from this module,
+        # so a top-level import here would be circular.
+        from app.routers.emails import create_trip_from_segments
+        trip = create_trip_from_segments(db, [body.model_dump()], user_id=user["id"], lang=user.get("language") or "en")
+        db.commit()
+        body.trip_id = trip.id
     seg = Segment(**body.model_dump())
     db.add(seg); db.commit(); db.refresh(seg)
     _sync_trip_dates(trip, db)

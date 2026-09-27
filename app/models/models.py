@@ -16,6 +16,8 @@ class Trip(Base):
     location      = Column(String, nullable=True)
     description   = Column(String, nullable=True)
     home_currency = Column(String, default="CHF")
+    cover_image   = Column(String, nullable=True)  # /trip-covers/<trip_id>.jpg, or None = default gradient
+    color_slot    = Column(String, nullable=True)  # "1".."5" into TRIP_COLOR_PALETTE (auth.py), or None
     user_id       = Column(String, nullable=True)  # FK to users.id enforced at DB level
     created_at    = Column(DateTime, default=lambda: datetime.now(timezone.utc))
     segments   = relationship("Segment",  back_populates="trip", cascade="all, delete-orphan")
@@ -33,6 +35,7 @@ class Segment(Base):
     arrives_tz       = Column(String, nullable=True)
     origin           = Column(String, nullable=True)
     destination      = Column(String, nullable=True)
+    address          = Column(String, nullable=True)
     carrier          = Column(String, nullable=True)
     confirmation_ref = Column(String, nullable=True)
     confirmed        = Column(Boolean, default=False)
@@ -52,6 +55,18 @@ class CustomSegmentType(Base):
     label      = Column(String, nullable=False)   # display label, e.g. "Memorial visit"
     icon       = Column(String, nullable=False, default="📌")
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+
+class LanguageWish(Base):
+    """A user asking for a UI language Traveldex doesn't support yet (only
+    en/de are live). One row per (user, language) — the app-level uniqueness
+    check in language_wishes.py keeps a user from wishing the same language
+    twice while still letting them wish several different ones."""
+    __tablename__ = "language_wishes"
+    id            = Column(String, primary_key=True, default=new_uuid)
+    user_id       = Column(String, nullable=False)
+    language_code = Column(String, nullable=False)   # ISO 639-1, e.g. "fr", "pt"
+    language_name = Column(String, nullable=False)   # display name at time of wish, e.g. "French"
+    created_at    = Column(DateTime, default=lambda: datetime.now(timezone.utc))
 
 class RawEmail(Base):
     __tablename__ = "raw_emails"

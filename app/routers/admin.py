@@ -164,3 +164,22 @@ async def audit_log_list(limit: int = 100, admin=Depends(require_admin), db: Ses
         {"lim": limit}
     ).mappings().all()
     return [dict(r) for r in rows]
+
+
+@router.get("/language-wishes")
+async def language_wishes(admin=Depends(require_admin), db: Session = Depends(get_db)):
+    """Aggregate counts of which unsupported UI languages users have asked
+    for (see language_wishes.py), most-wished first."""
+    from sqlalchemy import func
+    from app.models.models import LanguageWish
+    rows = (
+        db.query(
+            LanguageWish.language_code,
+            func.max(LanguageWish.language_name).label("language_name"),
+            func.count(LanguageWish.id).label("count"),
+        )
+        .group_by(LanguageWish.language_code)
+        .order_by(func.count(LanguageWish.id).desc())
+        .all()
+    )
+    return [{"language_code": r[0], "language_name": r[1], "count": r[2]} for r in rows]

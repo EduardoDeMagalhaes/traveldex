@@ -18,6 +18,8 @@ from app.routers import source_emails
 from app.routers import feedback
 from app.routers import custom_types
 from app.routers import admin
+from app.routers import airlines
+from app.routers import language_wishes
 
 Base.metadata.create_all(bind=engine)
 
@@ -39,11 +41,22 @@ def _run_migrations():
         if "calendar_token" not in cols and cols:
             conn.execute(text("ALTER TABLE users ADD COLUMN calendar_token TEXT"))
             conn.commit()
+        if "trip_color_labels" not in cols and cols:
+            conn.execute(text("ALTER TABLE users ADD COLUMN trip_color_labels TEXT"))
+            conn.commit()
     # trips table migrations
     trip_cols = [c["name"] for c in inspect(engine).get_columns("trips")] if inspect(engine).has_table("trips") else []
     if "calendar_token" not in trip_cols and trip_cols:
         with engine.connect() as conn:
             conn.execute(text("ALTER TABLE trips ADD COLUMN calendar_token TEXT"))
+            conn.commit()
+    if "cover_image" not in trip_cols and trip_cols:
+        with engine.connect() as conn:
+            conn.execute(text("ALTER TABLE trips ADD COLUMN cover_image TEXT"))
+            conn.commit()
+    if "color_slot" not in trip_cols and trip_cols:
+        with engine.connect() as conn:
+            conn.execute(text("ALTER TABLE trips ADD COLUMN color_slot TEXT"))
             conn.commit()
 
 _run_migrations()
@@ -123,6 +136,8 @@ app.include_router(source_emails.router)
 app.include_router(feedback.router)
 app.include_router(custom_types.router)
 app.include_router(admin.router)
+app.include_router(language_wishes.router)
+app.include_router(airlines.router)
 logger.info("%d routers registered", len(app.routes))
 
 @app.get("/health")
@@ -150,6 +165,9 @@ from fastapi.responses import FileResponse
 static_dir = os.path.join(os.path.dirname(__file__), "..", "static")
 
 # ── PUBLIC LANDING / APP ROUTING ────────────────────────────────────────────
+# Logged-out visitors and crawlers get the marketing landing page at "/";
+# an authenticated session gets the app. /login and /register always go to
+# the app (which opens the matching auth panel client-side).
 from app.routers.auth import COOKIE_NAME, decode_session
 
 @app.get("/", include_in_schema=False)
@@ -178,6 +196,22 @@ async def trip_deep_link_route(trip_id: str):
     # the requested trip (or bounces to the auth screen / home view).
     return FileResponse(os.path.join(static_dir, "index.html"))
 
+# Profile / Settings / Inbox are also client-side-routed views (see
+# routeFromLocation() in index.html) — without a matching server route here,
+# refreshing on one of these paths hits StaticFiles directly, finds no such
+# file, and 404s instead of reopening the SPA on that view.
+@app.get("/profile", include_in_schema=False)
+async def profile_deep_link_route():
+    return FileResponse(os.path.join(static_dir, "index.html"))
+
+@app.get("/settings", include_in_schema=False)
+async def settings_deep_link_route():
+    return FileResponse(os.path.join(static_dir, "index.html"))
+
+@app.get("/inbox", include_in_schema=False)
+async def inbox_deep_link_route():
+    return FileResponse(os.path.join(static_dir, "index.html"))
+
 @app.get("/privacy", include_in_schema=False)
 async def privacy_route():
     return FileResponse(os.path.join(static_dir, "privacy.html"))
@@ -198,12 +232,24 @@ async def imprint_route():
 async def admin_route():
     return FileResponse(os.path.join(static_dir, "admin.html"))
 
-# Add middleware to prevent HTML caching
+# Add middleware to prevent HTML (and locale/i18n-script) caching.
+# Browsers apply heuristic caching to plain static files with no explicit
+# Cache-Control header (Safari/iOS especially can hold onto them for a
+# long time), which previously let stale copies of /locales/*.json and
+# /js/i18n.js linger client-side after a deploy added new translation
+# keys -- showing raw "nav.foo" keys instead of resolved text. Force
+# revalidation on every request for these too so a deploy always shows up.
 @app.middleware("http")
 async def no_cache_html(request, call_next):
     response = await call_next(request)
     path = request.url.path
-    if path in ("/", "/index.html") or path.startswith("/trip/") or path.endswith(".html"):
+    if (
+        path in ("/", "/index.html", "/profile", "/settings", "/inbox")
+        or path.startswith("/trip/")
+        or path.endswith(".html")
+        or path.startswith("/locales/")
+        or path.startswith("/js/")
+    ):
         response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate"
         response.headers["Pragma"]        = "no-cache"
         response.headers["Expires"]       = "0"

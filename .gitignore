@@ -12,11 +12,12 @@ logs/
 logs/*.log
 *.db.bak_*
 static/css/
-static/js/
+static/js/*
 venv.bak-*
 venv.failed-*
 *.bak.*
 *.db.bak*
 logs/service.log
-.review-backups/
 *.bak-*
+.review-backups/
+!static/js/i18n.js

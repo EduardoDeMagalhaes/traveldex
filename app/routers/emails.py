@@ -5,17 +5,16 @@ Transactional email functions live in email_templates.py.
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, BackgroundTasks
 from sqlalchemy.orm import Session
 from pydantic import BaseModel
-from typing import Optional, List
+from typing import Optional
 from app.database import get_db
 from app.models.models import RawEmail, Segment, Trip
 from app.schemas.schemas import SegmentOut
 from app.routers.deps import get_current_user
 from app.routers.segments import schedule_enrich
-from app.routers.email_templates import send_unregistered_reply, send_ingest_reply, send_unverified_account_reply, send_pending_source_email_reply, FROM_EMAIL, FRONTEND_URL
+from app.routers.email_templates import send_unregistered_reply, send_ingest_reply, FROM_EMAIL, FRONTEND_URL
 from sqlalchemy import text
 from openai import OpenAI
 import os, json, re as _re
-import base64
 import urllib.parse, urllib.request
 import io as _io, uuid as _uuid
 import math as _math
@@ -38,16 +37,12 @@ def _extract_email(addr: str) -> str:
     return (m.group(1) if m else addr).strip().lower()
 
 def _should_send_bounce(db, sender_email: str) -> bool:
-    """Return True if we should still send a "couldn't file this" bounce to this
-    sender — covers all three reasons (unregistered, unverified account, unverified
-    source email) under one shared cap so a sender can't rack up 3 of each.
+    """Return True if we should still send an unregistered bounce to this sender.
     Suppresses after 3 bounces in 24h to prevent reply amplification."""
     clean = _extract_email(sender_email)
     cutoff = (_dt.now(_tz.utc) - _td(hours=24)).isoformat()
     count = db.execute(
-        text("SELECT COUNT(*) FROM raw_emails WHERE LOWER(from_address) LIKE :pat "
-             "AND parse_status IN ('unregistered','unverified_account','unverified_source_email') "
-             "AND received_at > :cutoff"),
+        text("SELECT COUNT(*) FROM raw_emails WHERE LOWER(from_address) LIKE :pat AND parse_status='unregistered' AND received_at > :cutoff"),
         {"pat": f"%{clean}%", "cutoff": cutoff}
     ).scalar() or 0
     return count < 3
@@ -58,14 +53,14 @@ def lookup_user_by_email(db, sender_email: str):
     clean = _extract_email(sender_email)
     # Check primary account email
     row = db.execute(
-        text("SELECT id, username, email, home_city, home_airports FROM users WHERE LOWER(email)=:email AND is_verified=1"),
+        text("SELECT id, username, email, home_city, home_airports, language FROM users WHERE LOWER(email)=:email AND is_verified=1"),
         {"email": clean}
     ).mappings().fetchone()
     if row:
         return dict(row)
     # Check confirmed source emails
     src = db.execute(
-        text("""SELECT u.id, u.username, u.email, u.home_city, u.home_airports
+        text("""SELECT u.id, u.username, u.email, u.home_city, u.home_airports, u.language
                 FROM user_source_emails se
                 JOIN users u ON se.user_id = u.id
                 WHERE LOWER(se.email)=:email AND se.status='confirmed' AND u.is_verified=1"""),
@@ -75,16 +70,12 @@ def lookup_user_by_email(db, sender_email: str):
 
 
 SYSTEM = """Extract ALL travel segments from this booking confirmation email.
-The email may include one or more images (a screenshot or photo of a booking
-confirmation, boarding pass, ticket, or itinerary) in addition to or instead of
-text — read any attached images the same way you would read the email text and
-extract segments from whichever contains the travel details.
 You MUST return a JSON object with a single key "segments" whose value is an array.
 Each element represents one travel segment with this structure:
 {
   "type": "flight|hotel|train|car|activity|other",
-  "origin": "city or IATA code",
-  "destination": "city or IATA code or null",
+  "origin": "city or IATA code — for car/taxi/transfer segments, the PICKUP point: use the full pickup address if the document gives one, never just the city",
+  "destination": "city or IATA code or null — for car/taxi/transfer segments, the DROP-OFF point: use the hotel/venue name or full address if the document gives one, never just the city",
   "carrier": "airline/hotel/operator name and number",
   "flight_iata": "IATA flight code only e.g. BA0579 or null",
   "departs_at": "YYYY-MM-DDTHH:MM:00",
@@ -109,8 +100,8 @@ Each element represents one travel segment with this structure:
     "train_number": "e.g. EC 37 or null",
     "coach": "coach/carriage number or null",
     "class": "1st or 2nd or null",
-    "address": "full street address for hotels or null",
-    "phone": "hotel phone or null",
+    "address": "full street address for hotels; for car/taxi/transfer segments, the pickup address (mirrors origin) — full street address or null",
+    "phone": "hotel or transfer/activity provider phone, or null",
     "checkin_time": "HH:MM local e.g. 15:00 or null",
     "checkout_time": "HH:MM local e.g. 12:00 or null",
     "room_type": "e.g. 1 Queen Studio Suite or null",
@@ -123,6 +114,7 @@ Each element represents one travel segment with this structure:
   }
 }
 Rules:
+- For car/taxi/transfer/private-transfer bookings: ALWAYS use the document's Pickup Point / "How to get there" text for origin (not just the city), and the Drop Off Point (hotel/venue name, or its address) for destination. If a Pickup Point gives a full street address, copy it into origin AND meta.address — do not collapse it down to a bare city name.
 - Extract EVERY segment — all flights each leg separately, each train leg separately, hotel check-in, transfers
 - A 4-flight itinerary MUST produce 4 segment objects. A 2-leg train MUST produce 2 segment objects.
 - For hotels: departs_at = check-in datetime, arrives_at = check-out datetime
@@ -305,7 +297,23 @@ def save_orphan_segments(db, raw_email, segments_data: list, user_id: str, trips
     db.commit()
     return tokens
 
-def create_trip_from_segments(db, segments: list, user_id: str):
+# Month abbreviations for trip auto-naming ("Palermo · Jul 2026"). Python's
+# strftime("%b") depends on the process-wide C locale, which is a single
+# global setting shared by every concurrent request — not safe or even
+# possible to switch per-request in an async server — and it defaulted to
+# English abbreviations for every language, which happened to look close
+# enough to German's to go unnoticed. This table sidesteps locale() entirely.
+MONTH_ABBREV = {
+    "en": ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"],
+    "de": ["Jan","Feb","Mär","Apr","Mai","Jun","Jul","Aug","Sep","Okt","Nov","Dez"],
+}
+
+def _month_abbrev(dt_obj, lang: str) -> str:
+    months = MONTH_ABBREV.get(lang) or MONTH_ABBREV["en"]
+    return f"{months[dt_obj.month - 1]} {dt_obj.year}"
+
+
+def create_trip_from_segments(db, segments: list, user_id: str, lang: str = "en"):
     """
     Auto-create a trip from parsed segments when none exists.
     Names the trip after the primary destination + month.
@@ -370,11 +378,11 @@ def create_trip_from_segments(db, segments: list, user_id: str):
     # Trip name: "Palermo · Jul 2026" or just "Trip · Jul 2026"
     if start_date:
         try:
-            month_str = _dt.fromisoformat(start_date).strftime("%b %Y")
+            month_str = _month_abbrev(_dt.fromisoformat(start_date), lang)
         except Exception:
             month_str = start_date[:7]
     else:
-        month_str = _dt.now(_tz.utc).strftime("%b %Y")
+        month_str = _month_abbrev(_dt.now(_tz.utc), lang)
 
     trip_name = f"{primary_dest} · {month_str}" if primary_dest else f"Trip · {month_str}"
     trip_id = str(_uuid.uuid4())
@@ -428,23 +436,13 @@ def find_best_trip(db, segments, user_id: str = None):
     return None
 
 
-def call_gpt(subject, body_text, images=None):
-    text_content = f"Subject: {subject}\n\n{body_text}"
-    if images:
-        # Vision content blocks: text first, then each image as an image_url data URI.
-        # Same gpt-4o model already in use — no separate OCR/vision step needed.
-        user_content = [{"type": "text", "text": text_content}]
-        for data_uri in images:
-            user_content.append({"type": "image_url", "image_url": {"url": data_uri, "detail": "high"}})
-    else:
-        user_content = text_content
-
+def call_gpt(subject, body_text):
     r = client.chat.completions.create(
         model="gpt-4o", temperature=0,
         response_format={"type": "json_object"},
         messages=[
             {"role": "system", "content": SYSTEM},
-            {"role": "user", "content": user_content},
+            {"role": "user", "content": f"Subject: {subject}\n\n{body_text}"},
         ],
     )
     parsed = json.loads(r.choices[0].message.content)
@@ -465,12 +463,12 @@ class IngestRequest(BaseModel):
     subject: str
     body_text: str
     trip_id: Optional[str] = None
-    images: Optional[List[str]] = None  # data-URI strings, e.g. "data:image/jpeg;base64,..."
 
 class IngestResponse(BaseModel):
     ok: bool
     message_id: str
     trip_id: Optional[str] = None
+    trip_created: bool = False
     segments_created: int = 0
     parse_status: str = "ok"
     error: Optional[str] = None
@@ -505,34 +503,18 @@ def get_orphans(db: Session = Depends(get_db), user: dict = Depends(get_current_
     return [dict(r) for r in rows]
 
 
-def _resolve_error_page(title: str, msg: str):
-    return HTMLResponse(f"""<!DOCTYPE html><html><head><meta charset=utf-8>
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<style>body{{font-family:Georgia,serif;background:#f5f0e8;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0}}
-.card{{background:#fff;border-radius:12px;padding:40px 32px;max-width:380px;text-align:center;box-shadow:0 2px 16px rgba(0,0,0,.08)}}
-h2{{margin:0 0 12px;font-size:22px;color:#c62828}} p{{color:#6b635a;line-height:1.6;margin:0 0 24px}}
-a{{display:inline-block;background:#b5651d;color:#fff;padding:12px 24px;border-radius:8px;text-decoration:none;font-size:15px}}</style>
-</head><body><div class="card">
-<div style="font-size:32px;margin-bottom:16px">✦</div>
-<h2>{title}</h2><p>{msg}</p>
-<a href="{FRONTEND_URL}">Open Traveldex</a>
-</div></body></html>""")
-
-
-@router.get("/resolve/{token}")
+@router.post("/resolve/{token}")
 def resolve_assignment(token: str, db: Session = Depends(get_db)):
     """
     One-click resolve: assign orphan segments to a trip (or create one).
-    No auth required — the token IS the auth. GET because this is a plain
-    <a href> link clicked from an email client, not a fetch() call.
+    No auth required — the token IS the auth.
     """
 
     row = db.execute(_text(
         "SELECT * FROM email_tokens WHERE token=:tok AND type='assign' AND used_at IS NULL"
     ), {"tok": token}).mappings().fetchone()
     if not row:
-        return _resolve_error_page("Invalid or expired link",
-            "This assignment link has already been used or is no longer valid.")
+        return {"ok": False, "error": "Invalid or already used link"}
 
     meta = _json.loads(row["meta"] or "{}")
     seg_ids  = meta.get("segment_ids", [])
@@ -544,13 +526,13 @@ def resolve_assignment(token: str, db: Session = Depends(get_db)):
             f"SELECT * FROM segments WHERE id IN ({','.join([repr(i) for i in seg_ids])})"
         )).mappings().fetchall()
         seg_list = [dict(s) for s in segs]
-        trip_obj = create_trip_from_segments(db, seg_list, user_id=row["user_id"])
+        owner = db.execute(_text("SELECT language FROM users WHERE id=:id"), {"id": row["user_id"]}).mappings().fetchone()
+        trip_obj = create_trip_from_segments(db, seg_list, user_id=row["user_id"], lang=(owner["language"] if owner else None) or "en")
         trip_id  = trip_obj.id
     else:
         trip_obj = db.query(Trip).filter(Trip.id == trip_id).first()
         if not trip_obj:
-            return _resolve_error_page("Trip not found",
-                "The trip this link points to no longer exists.")
+            return {"ok": False, "error": "Trip not found"}
 
     # Assign segments
     now = _dt.now(_tz.utc).isoformat()
@@ -587,130 +569,79 @@ def ingest_email(body: IngestRequest, bg: BackgroundTasks, db: Session = Depends
     sender_clean = _extract_email(body.from_address)
     user = lookup_user_by_email(db, sender_clean)
     if not user:
-        # lookup_user_by_email() only matches VERIFIED accounts and CONFIRMED source
-        # emails, by design (an unconfirmed address shouldn't be able to file
-        # segments). But that means a sender who's mid-signup, or who added this
-        # exact address as a source email and never clicked confirm, gets the same
-        # generic "we don't recognise this email" reply as a total stranger — which
-        # is wrong and unhelpful, since they don't need to register, they need to
-        # go finish the step they already started. Check those two more specific
-        # cases first so the reply tells them the right next step.
-        unverified_user = db.execute(
-            text("SELECT username FROM users WHERE LOWER(email)=:email AND is_verified=0"),
-            {"email": sender_clean}
-        ).mappings().fetchone()
-        pending_source = None
-        if not unverified_user:
-            pending_source = db.execute(
-                text("SELECT id FROM user_source_emails WHERE LOWER(email)=:email AND status='pending'"),
-                {"email": sender_clean}
-            ).mappings().fetchone()
-
-        if unverified_user:
-            parse_status = "unverified_account"
-        elif pending_source:
-            parse_status = "unverified_source_email"
-        else:
-            parse_status = "unregistered"
-
         # Store raw record so rate-limit counter works
         raw_unregd = RawEmail(
             message_id=body.message_id, from_address=body.from_address,
             subject=body.subject, body_text=body.body_text,
-            parse_status=parse_status
+            parse_status="unregistered"
         )
         db.add(raw_unregd); db.commit()
-
         if _should_send_bounce(db, sender_clean):
-            if parse_status == "unverified_account":
-                send_unverified_account_reply(sender_clean, unverified_user["username"])
-            elif parse_status == "unverified_source_email":
-                send_pending_source_email_reply(sender_clean)
-            else:
-                send_unregistered_reply(sender_clean)
-
-        error = {
-            "unverified_account": f"Sender {sender_clean} has an account but hasn't confirmed it yet",
-            "unverified_source_email": f"Sender {sender_clean} was added as a source email but never confirmed",
-        }.get(parse_status, f"Sender {sender_clean} not registered")
-
+            send_unregistered_reply(sender_clean)
         return IngestResponse(ok=False, message_id=body.message_id,
-                              parse_status=parse_status,
-                              error=error)
+                              parse_status="unregistered",
+                              error=f"Sender {sender_clean} not registered")
 
     raw = RawEmail(message_id=body.message_id, from_address=body.from_address,
                    subject=body.subject, body_text=body.body_text, parse_status="processing")
     db.add(raw); db.flush()
     try:
-        segments_data = call_gpt(body.subject, body.body_text, images=body.images)
+        segments_data = call_gpt(body.subject, body.body_text)
     except Exception as e:
         raw.parse_status = "failed"; db.commit()
-        send_ingest_reply(sender_clean, "failed", body.subject)
+        send_ingest_reply(sender_clean, "failed", body.subject, lang=user.get("language") or "en")
         return IngestResponse(ok=False, message_id=body.message_id, parse_status="failed", error=str(e))
     if not segments_data:
         raw.parse_status = "no_segments"; db.commit()
-        send_ingest_reply(sender_clean, "no_segments", body.subject)
+        send_ingest_reply(sender_clean, "no_segments", body.subject, lang=user.get("language") or "en")
         return IngestResponse(ok=True, message_id=body.message_id, parse_status="no_segments", segments_created=0)
-    try:
-        trip_id = body.trip_id
-        if not trip_id:
-            trip = find_best_trip(db, segments_data, user_id=user["id"])
-            trip_id = trip.id if trip else None
-        trip_created = False
-        if not trip_id:
-            # Check if any existing trip is close in date + location → ask user instead
-            all_user_trips = db.query(Trip).filter(Trip.user_id == user["id"]).all()
-            if all_user_trips and should_ask_user(db, segments_data, all_user_trips, user=user):
-                # Save as orphans, send confirmation email
-                tokens = save_orphan_segments(db, raw, segments_data, user["id"], all_user_trips)
-                raw.parse_status = "pending_assignment"
-                db.commit()
-                from app.routers.email_templates import send_assignment_email
-                send_assignment_email(
-                    to=sender_clean,
-                    subject=body.subject,
-                    segments_data=segments_data,
-                    trips_and_tokens=tokens,
-                )
-                return IngestResponse(ok=True, message_id=body.message_id,
-                                      parse_status="pending_assignment", segments_created=0)
-            # No close trips — auto-create
-            new_trip = create_trip_from_segments(db, segments_data, user_id=user["id"])
-            trip_id = new_trip.id
-            trip_created = True
-        raw.trip_id = trip_id
-        cols = Segment.__table__.columns.keys()
-        created = 0
-        for seg_data in segments_data:
-            seg = Segment(trip_id=trip_id, raw_email_id=raw.id, parse_status="ok",
-                          **{k: v for k, v in seg_data.items() if k in cols})
-            seg.meta = seg_data.get("meta", {}); seg.meta["source"] = "email"
-            db.add(seg); db.flush(); schedule_enrich(bg, seg.id); created += 1
-        raw.parse_status = "ok"; db.commit()
-        trip_obj = db.query(Trip).filter(Trip.id == trip_id).first()
-        send_ingest_reply(
-            to=sender_clean,
-            status="ok",
-            subject=body.subject,
-            segments_data=segments_data,
-            trip_name=trip_obj.name if trip_obj else None,
-            trip_created=trip_created,
-        )
-        return IngestResponse(ok=True, message_id=body.message_id, trip_id=trip_id, segments_created=created)
-    except Exception as e:
-        # Any unexpected failure past this point (trip/segment creation, enrichment
-        # scheduling, etc.) must still notify the sender — don't let a bug produce
-        # silence. Roll back the half-done work, log a fresh failed RawEmail, reply.
-        import logging
-        logging.getLogger("traveldex").error(f"Unhandled ingest error for {body.message_id}: {e}", exc_info=True)
-        db.rollback()
-        raw_failed = RawEmail(
-            message_id=body.message_id, from_address=body.from_address,
-            subject=body.subject, body_text=body.body_text, parse_status="failed"
-        )
-        db.add(raw_failed); db.commit()
-        send_ingest_reply(sender_clean, "error", body.subject)
-        return IngestResponse(ok=False, message_id=body.message_id, parse_status="failed", error=str(e))
+    trip_id = body.trip_id
+    if not trip_id:
+        trip = find_best_trip(db, segments_data, user_id=user["id"])
+        trip_id = trip.id if trip else None
+    trip_created = False
+    if not trip_id:
+        # Check if any existing trip is close in date + location → ask user instead
+        all_user_trips = db.query(Trip).filter(Trip.user_id == user["id"]).all()
+        if all_user_trips and should_ask_user(db, segments_data, all_user_trips, user=user):
+            # Save as orphans, send confirmation email
+            tokens = save_orphan_segments(db, raw, segments_data, user["id"], all_user_trips)
+            raw.parse_status = "pending_assignment"
+            db.commit()
+            from app.routers.email_templates import send_assignment_email
+            send_assignment_email(
+                to=sender_clean,
+                subject=body.subject,
+                segments_data=segments_data,
+                trips_and_tokens=tokens,
+                lang=user.get("language") or "en",
+            )
+            return IngestResponse(ok=True, message_id=body.message_id,
+                                  parse_status="pending_assignment", segments_created=0)
+        # No close trips — auto-create
+        new_trip = create_trip_from_segments(db, segments_data, user_id=user["id"], lang=user.get("language") or "en")
+        trip_id = new_trip.id
+        trip_created = True
+    raw.trip_id = trip_id
+    cols = Segment.__table__.columns.keys()
+    created = 0
+    for seg_data in segments_data:
+        seg = Segment(trip_id=trip_id, raw_email_id=raw.id, parse_status="ok",
+                      **{k: v for k, v in seg_data.items() if k in cols})
+        seg.meta = seg_data.get("meta", {}); seg.meta["source"] = "email"
+        db.add(seg); db.flush(); schedule_enrich(bg, seg.id); created += 1
+    raw.parse_status = "ok"; db.commit()
+    trip_obj = db.query(Trip).filter(Trip.id == trip_id).first()
+    send_ingest_reply(
+        to=sender_clean,
+        status="ok",
+        subject=body.subject,
+        segments_data=segments_data,
+        trip_name=trip_obj.name if trip_obj else None,
+        trip_created=trip_created,
+        lang=user.get("language") or "en",
+    )
+    return IngestResponse(ok=True, message_id=body.message_id, trip_id=trip_id, segments_created=created)
 
 
 @router.post("/reparse", response_model=IngestResponse)
@@ -784,6 +715,11 @@ def get_review_emails(db: Session = Depends(get_db), user: dict = Depends(get_cu
 
 
 def _last(s): return s.strip().split()[-1] if s and s.strip() else None
+# NB: do NOT name this helper "_dt" — that name is the module-level
+# `from datetime import datetime as _dt` import (see top of file), used by
+# create_trip_from_segments() and others for _dt.now()/_dt.fromisoformat().
+# A same-named function here at module scope overwrites that import for the
+# rest of the module and breaks every one of those calls at runtime.
 def _norm_dt(s): return s if s and "T" in str(s) else (s if s else None)
 
 def normalise_segments(raw):
@@ -875,15 +811,19 @@ async def upload_pdf(
         raw.parse_status = "no_segments"; db.commit()
         return IngestResponse(ok=True, message_id=message_id, parse_status="no_segments", segments_created=0)
 
-    # ── Find or match trip ────────────────────────────────────────────────────
+    # ── Find or auto-create trip ────────────────────────────────────────────────
+    trip_created = False
     if not trip_id:
         trip = find_best_trip(db, segments_data, user_id=user["id"])
         trip_id = trip.id if trip else None
-
     if not trip_id:
-        raw.parse_status = "failed"; db.commit()
-        return IngestResponse(ok=False, message_id=message_id, parse_status="failed",
-                              error="Could not match PDF to a trip — create a trip first")
+        # No trip given (e.g. uploaded from the home screen with nothing selected) and
+        # nothing close enough by date — auto-create + auto-name a trip from this PDF's
+        # own segments, same as the forwarded-email ingest path already does. Used to
+        # hard-fail here with "create a trip first"; that's the dead end this replaces.
+        trip = create_trip_from_segments(db, segments_data, user_id=user["id"], lang=user.get("language") or "en")
+        trip_id = trip.id
+        trip_created = True
 
     raw.trip_id = trip_id
     cols = Segment.__table__.columns.keys()
@@ -903,130 +843,7 @@ async def upload_pdf(
         subject=f"PDF upload: {file.filename}",
         segments_data=segments_data,
         trip_name=trip_obj.name if trip_obj else None,
+        lang=user.get("language") or "en",
     )
 
-    return IngestResponse(ok=True, message_id=message_id, trip_id=trip_id, segments_created=created)
-
-
-# ── Image upload endpoint ─────────────────────────────────────────────────────
-
-IMAGE_UPLOAD_CONTENT_TYPES = {"image/jpeg", "image/png", "image/webp", "image/gif"}
-HEIC_UPLOAD_CONTENT_TYPES  = {"image/heic", "image/heif"}
-MAX_UPLOAD_IMAGES      = 6
-MAX_UPLOAD_IMAGE_BYTES = 15 * 1024 * 1024  # 15MB
-
-
-def _heic_bytes_to_jpeg_b64(data: bytes) -> str:
-    import pillow_heif
-    from PIL import Image
-    heif_file = pillow_heif.read_heif(data)
-    img = Image.frombytes(heif_file.mode, heif_file.size, heif_file.data, "raw")
-    buf = _io.BytesIO()
-    img.convert("RGB").save(buf, format="JPEG", quality=88)
-    return base64.b64encode(buf.getvalue()).decode("ascii")
-
-
-@router.post("/upload-image")
-async def upload_image(
-    bg: BackgroundTasks,
-    files: List[UploadFile] = File(...),
-    trip_id: str = None,
-    db: Session = Depends(get_db),
-    user: dict = Depends(get_current_user),
-):
-    """
-    Accept one or more image uploads (screenshot/photo of a booking confirmation,
-    boarding pass, itinerary — jpg/png/webp/gif or HEIC/HEIF from iPhone), run
-    through the same GPT-4o vision path as email image attachments, and return
-    the same IngestResponse shape as /upload-pdf.
-    """
-    if not files:
-        raise HTTPException(400, "No files provided")
-    if len(files) > MAX_UPLOAD_IMAGES:
-        raise HTTPException(400, f"Too many images — maximum {MAX_UPLOAD_IMAGES} per upload")
-
-    data_uris: List[str] = []
-    filenames: List[str] = []
-    for file in files:
-        ct = (file.content_type or "").lower()
-        ext = (file.filename or "").lower().rsplit(".", 1)[-1] if file.filename and "." in file.filename else ""
-        is_heic = ct in HEIC_UPLOAD_CONTENT_TYPES or ext in {"heic", "heif"}
-        is_std_image = ct in IMAGE_UPLOAD_CONTENT_TYPES or ext in {"jpg", "jpeg", "png", "webp", "gif"}
-        if not (is_heic or is_std_image):
-            raise HTTPException(400, f"Unsupported file type: {file.filename} ({ct or 'unknown'})")
-
-        raw_bytes = await file.read()
-        if len(raw_bytes) > MAX_UPLOAD_IMAGE_BYTES:
-            raise HTTPException(413, f"{file.filename} is too large — maximum 15 MB per image")
-
-        if is_heic:
-            try:
-                b64 = _heic_bytes_to_jpeg_b64(raw_bytes)
-            except Exception as e:
-                raise HTTPException(422, f"Could not read {file.filename}: {e}")
-            data_uris.append(f"data:image/jpeg;base64,{b64}")
-        else:
-            mime = ct if ct in IMAGE_UPLOAD_CONTENT_TYPES else "image/jpeg"
-            data_uris.append(f"data:{mime};base64,{base64.b64encode(raw_bytes).decode('ascii')}")
-        filenames.append(file.filename or "image")
-
-    # ── Resolve user and validate trip ────────────────────────────────────────
-    message_id = f"image-upload-{_uuid.uuid4().hex[:12]}"
-
-    if trip_id:
-        trip = db.query(Trip).filter(Trip.id == trip_id, Trip.user_id == user["id"]).first()
-        if not trip:
-            raise HTTPException(404, "Trip not found")
-    else:
-        trip = None
-
-    subject = f"Photo upload: {', '.join(filenames)}"
-    raw = RawEmail(
-        message_id=message_id,
-        from_address=user["email"],
-        subject=subject,
-        body_text="",
-        parse_status="processing",
-    )
-    db.add(raw); db.flush()
-
-    try:
-        segments_data = call_gpt(subject, "", images=data_uris)
-    except Exception as e:
-        raw.parse_status = "failed"; db.commit()
-        return IngestResponse(ok=False, message_id=message_id, parse_status="failed", error=str(e))
-
-    if not segments_data:
-        raw.parse_status = "no_segments"; db.commit()
-        return IngestResponse(ok=True, message_id=message_id, parse_status="no_segments", segments_created=0)
-
-    if not trip_id:
-        trip = find_best_trip(db, segments_data, user_id=user["id"])
-        trip_id = trip.id if trip else None
-
-    if not trip_id:
-        raw.parse_status = "failed"; db.commit()
-        return IngestResponse(ok=False, message_id=message_id, parse_status="failed",
-                              error="Could not match image to a trip — create a trip first")
-
-    raw.trip_id = trip_id
-    cols = Segment.__table__.columns.keys()
-    created = 0
-    for seg_data in segments_data:
-        seg = Segment(trip_id=trip_id, raw_email_id=raw.id, parse_status="ok",
-                      **{k: v for k, v in seg_data.items() if k in cols})
-        seg.meta = seg_data.get("meta", {}); seg.meta["source"] = "image_upload"
-        db.add(seg); db.flush(); schedule_enrich(bg, seg.id); created += 1
-
-    raw.parse_status = "ok"; db.commit()
-
-    trip_obj = db.query(Trip).filter(Trip.id == trip_id).first()
-    send_ingest_reply(
-        to=user["email"],
-        status="ok",
-        subject=subject,
-        segments_data=segments_data,
-        trip_name=trip_obj.name if trip_obj else None,
-    )
-
-    return IngestResponse(ok=True, message_id=message_id, trip_id=trip_id, segments_created=created)
+    return IngestResponse(ok=True, message_id=message_id, trip_id=trip_id, trip_created=trip_created, segments_created=created)

@@ -28,6 +28,7 @@ def _verify_trip_ownership(trip_id: str, user: dict, db):
 SYSTEM_ONESHOT = """Extract travel data from natural language. Return ONLY JSON:
 {"type":"flight|hotel|train|car|activity|event|meeting|appointment|other",
 "origin":"city or airport code","destination":"city or airport code",
+"address":"street address of the location (hotel, restaurant, airport, venue, clinic, etc.) — look this up from your knowledge when possible",
 "carrier":"airline name and flight number e.g. Swiss LX392",
 "flight_iata":"IATA flight code only e.g. LX392 or null if not a flight",
 "departs_at":"YYYY-MM-DDTHH:MM:00",
@@ -50,6 +51,7 @@ SEGMENT TYPES: flight, hotel, train, car, taxi, activity, event, meeting, appoin
 - car: rental pickup/dropoff, carrier=rental company
 - Use "taxi" for pre-booked rides, airport transfers, private drivers.
 - Use "event" for non-transport happenings with no fixed transport component (visits, celebrations, tributes, ceremonies, family gatherings).
+ADDRESS FIELD: Always try to populate the "address" field with the street address of the location. Use your knowledge to look up addresses for known places (airports, hotels, restaurants, hospitals, venues, landmarks). For flights: use the departure airport address. For hotels: the hotel street address. For events/meetings/appointments: the venue address. If you cannot determine the address, leave it null — never fabricate one.
 - Use "meeting" for work/business/social meetings.
 - Use "appointment" for medical, professional, or personal appointments (doctor, dentist, official errands).
 - Only fall back to "other" if none of the above fit.
@@ -96,8 +98,8 @@ Return ONLY JSON:
 {
   "status": "question" or "ready",
   "question": "...",
-  "draft": {"type":"...","origin":null,"destination":null,"carrier":null,"flight_iata":null,"departs_at":null,"departs_tz":null,"arrives_at":null,"arrives_tz":null,"confirmation_ref":null,"confirmed":false,"meta":{"notes":"","nights":null,"phone":null,"driver":null}},
-  "return_draft": {"type":"flight","origin":null,"destination":null,"carrier":null,"flight_iata":null,"departs_at":null,"departs_tz":null,"arrives_at":null,"arrives_tz":null,"confirmed":false,"meta":{"notes":""}},
+  "draft": {"type":"...","origin":null,"destination":null,"address":null,"carrier":null,"flight_iata":null,"departs_at":null,"departs_tz":null,"arrives_at":null,"arrives_tz":null,"confirmation_ref":null,"confirmed":false,"meta":{"notes":"","nights":null,"phone":null,"driver":null}},
+  "return_draft": {"type":"flight","origin":null,"destination":null,"address":null,"carrier":null,"flight_iata":null,"departs_at":null,"departs_tz":null,"arrives_at":null,"arrives_tz":null,"confirmed":false,"meta":{"notes":""}},
   "more_segments": [],
   "missing": []
 }

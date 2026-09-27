@@ -16,7 +16,7 @@ from app.routers.parse_core import (
     _verify_trip_ownership, client
 )
 from sqlalchemy import text
-import os, json, re, asyncio
+import os, json, re
 
 router = APIRouter(prefix="/api/parse", tags=["parse"])
 
@@ -77,7 +77,7 @@ async def parse_text(body: ParseRequest, bg: BackgroundTasks, db: Session = Depe
     data = json.loads(r.choices[0].message.content)
     parse_status, av_note = "ok", None
     if data.get("type") == "flight":
-        data, parse_status, av_note = asyncio.run(enrich_with_aviationstack(data))
+        data, parse_status, av_note = enrich_with_aviationstack(data)
 
     cols = Segment.__table__.columns.keys()
     seg = Segment(trip_id=body.trip_id, parse_status=parse_status,
@@ -178,9 +178,9 @@ async def parse_dialog(body: DialogRequest, db: Session = Depends(get_db), user:
         )
 
     if status=='ready' and draft.get('type')=='flight' and draft.get('flight_iata'):
-        draft,_,av_note=await enrich_with_aviationstack(draft)
+        draft,_,av_note=enrich_with_aviationstack(draft)
     if status=='ready' and return_draft and return_draft.get('flight_iata'):
-        return_draft,_,return_av_note=await enrich_with_aviationstack(return_draft)
+        return_draft,_,return_av_note=enrich_with_aviationstack(return_draft)
     timetable_note=None
     if status=='ready' and draft.get('type')=='train' and not body.bypass_verification:
         draft, timetable_note, tt_connections = await verify_train_time(draft)

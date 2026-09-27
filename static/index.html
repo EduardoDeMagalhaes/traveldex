@@ -55,6 +55,18 @@
   }
 }
 body{font-family:var(--sans);background:var(--paper);color:var(--ink);min-height:100vh;font-size:14px;line-height:1.6}
+/* Trip-color shimmer: a faint, slowly-pulsing wash of the active trip's
+   color behind the whole page (not just the hero), so the app reads as
+   "themed" rather than just tinting one banner. Negative z-index keeps it
+   below all normal-flow content (.main etc.) regardless of their own
+   z-index/position, so it never needs per-element opt-in. */
+body::before{content:'';position:fixed;inset:0;z-index:-1;pointer-events:none;
+  opacity:0;transition:opacity .6s ease;
+  background:
+    radial-gradient(ellipse 900px 650px at 10% -10%, var(--accent-shimmer,transparent) 0%, transparent 60%),
+    radial-gradient(ellipse 800px 600px at 105% 105%, var(--accent-shimmer,transparent) 0%, transparent 58%)}
+body.has-trip-theme::before{opacity:1;animation:shimmerPulse 7s ease-in-out infinite}
+@keyframes shimmerPulse{0%,100%{opacity:.55}50%{opacity:1}}
 
 /* ── HEADER ── */
 .hdr{position:sticky;top:0;z-index:100;background:var(--paper);border-bottom:1px solid var(--paper3);
@@ -63,7 +75,7 @@ body{font-family:var(--sans);background:var(--paper);color:var(--ink);min-height
 .logo-dot{width:26px;height:26px;border-radius:8px;background:var(--grad);
   display:flex;align-items:center;justify-content:center;font-size:13px;
   box-shadow:var(--shadow-sm);flex-shrink:0}
-.hdr-right{display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:flex-end}
+.hdr-right{display:flex;gap:8px;align-items:center}
 
 /* ── BUTTONS ── */
 .btn{font-family:var(--sans);font-size:13px;font-weight:500;padding:7px 14px;border-radius:10px;
@@ -99,6 +111,7 @@ body{font-family:var(--sans);background:var(--paper);color:var(--ink);min-height
 .sidebar-item.active{background:var(--paper);border-left-color:var(--accent)}
 .sidebar-item-name{font-size:13px;font-weight:500;color:var(--ink);
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sidebar-item-dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;flex:0 0 auto;vertical-align:middle}
 .sidebar-item.active .sidebar-item-name{color:var(--accent)}
 .sidebar-item-date{font-size:11px;color:var(--ink3);margin-top:1px}
 .sidebar-item-seg{font-size:10px;color:var(--ink4);margin-top:1px}
@@ -183,7 +196,8 @@ body{font-family:var(--sans);background:var(--paper);color:var(--ink);min-height
 
   /* ── Form grid: single column ── */
   .form-grid{grid-template-columns:1fr}
-  .form-input{font-size:16px} /* prevent iOS zoom on focus */
+  .form-input{font-size:16px!important} /* prevent iOS zoom on focus (!important: base .form-input rule later in file also sets font-size and was winning by source order) */
+  #plannerInput,#editAssistInput,.nl-input{font-size:16px!important}
 
   /* ── Edit assist dialog in modal ── */
   .edit-assist-msg{font-size:13px}
@@ -207,29 +221,75 @@ body{font-family:var(--sans);background:var(--paper);color:var(--ink);min-height
   .seg-detail .det-lbl{font-size:9px}
 }
 
-/* ── Mobile FAB (floating + Add segment button) ── */
-#mobFab{
+/* ── Mobile action bar (3 ways to add: AI / manual / upload) ──
+   Replaces the old single "+ Add segment" FAB. That FAB did one thing (manual
+   add) while the home screen separately offered AI-plan and PDF-upload cards
+   up top — two different "add" affordances on screen at once, and the FAB
+   dead-ended with "create a trip first" outside a trip. This bar is the one
+   place for all three, and each one now auto-creates a trip if none is
+   selected — see openAddSeg()/triggerPdfUpload(). */
+/* Collapsed by default: a single small round toggle bottom-right. Tapping
+   it reveals the 3 action buttons stacked above it (least-used action —
+   manual add — first, most useful — AI / upload — closer to the thumb is
+   not critical here since all 3 are one tap away); tapping again, tapping
+   a scrim behind them, or picking an action collapses it back down so it
+   doesn't sit on screen taking space all the time. */
+#mobFabBar{
   display:none;
-  position:fixed;bottom:20px;right:16px;z-index:150;
-  background:var(--ink);color:var(--paper);
-  border:none;border-radius:28px;
-  padding:13px 20px;font-family:var(--sans);font-size:14px;font-weight:600;
-  box-shadow:0 4px 16px rgba(0,0,0,.22);cursor:pointer;
-  align-items:center;gap:8px;
-  transition:transform .15s,box-shadow .15s;
+  position:fixed;bottom:16px;right:16px;z-index:150;
+  flex-direction:column;align-items:flex-end;gap:10px;
 }
-#mobFab:active{transform:scale(.96);box-shadow:0 2px 8px rgba(0,0,0,.18)}
+#mobFabBar .mob-fab-actions{
+  display:flex;flex-direction:column;align-items:stretch;gap:8px;
+  opacity:0;pointer-events:none;transform:translateY(6px);
+  transition:opacity .15s,transform .15s;
+}
+#mobFabBar.expanded .mob-fab-actions{opacity:1;pointer-events:auto;transform:translateY(0)}
+#mobFabBar .mob-fab-btn{
+  display:flex;flex-direction:row;align-items:center;justify-content:flex-start;gap:8px;
+  background:var(--ink);color:var(--paper);
+  border:none;border-radius:24px;
+  padding:10px 18px 10px 14px;font-family:var(--sans);white-space:nowrap;
+  box-shadow:0 4px 16px rgba(0,0,0,.22);cursor:pointer;
+  transition:transform .15s,box-shadow .15s;
+  align-self:flex-end;
+}
+#mobFabBar .mob-fab-btn:active{transform:scale(.96);box-shadow:0 2px 8px rgba(0,0,0,.18)}
+#mobFabBar .mob-fab-icon{font-size:16px;line-height:1}
+#mobFabBar .mob-fab-label{font-size:13px;font-weight:600}
+#mobFabToggle{
+  width:52px;height:52px;border-radius:50%;border:none;
+  background:var(--grad);color:#fff;font-size:24px;line-height:1;
+  box-shadow:0 4px 16px rgba(0,0,0,.28);cursor:pointer;
+  transition:transform .2s ease;
+}
+#mobFabBar.expanded #mobFabToggle{transform:rotate(45deg)}
+#mobFabScrim{background:rgba(0,0,0,.18)}
 @media(max-width:700px){
-  #mobFab{display:flex}
-  /* hide the header + Add segment on mobile (FAB replaces it) */
+  #mobFabBar{display:flex}
+  /* hide the header + Add segment on mobile (bar replaces it) */
   .hdr-right .btn-primary{display:none}
+  /* the home screen's own AI/upload/new-trip cards would now duplicate the
+     bar that's visible on every screen including home — hide them on
+     mobile only; desktop has no bottom bar, so it keeps the cards */
+  .home-actions{display:none}
 }
 
 /* ── TRIP HERO ── */
 .trip-hero{background:var(--grad);border-radius:20px;padding:26px 24px 22px;margin-bottom:1.5rem;
   position:relative;overflow:hidden;box-shadow:var(--shadow-md)}
+.hero-edit-btn{position:absolute;top:14px;right:14px;z-index:2;width:34px;height:34px;
+  border-radius:50%;border:none;background:rgba(255,255,255,.22);backdrop-filter:blur(4px);
+  color:#fff;font-size:15px;display:flex;align-items:center;justify-content:center;cursor:pointer}
+.hero-edit-btn:hover{background:rgba(255,255,255,.34)}
+.hero-edit-btn:active{transform:scale(.94)}
 .trip-hero::after{content:'✈';position:absolute;right:-10px;bottom:-30px;font-size:130px;
   color:#fff;opacity:.12;transform:rotate(-18deg);pointer-events:none;line-height:1}
+.trip-hero.has-cover::after{display:none}
+.et-cover-row{display:flex;align-items:center;gap:12px}
+.et-cover-preview{width:84px;height:52px;border-radius:8px;flex:0 0 auto;
+  background:var(--grad);background-size:cover;background-position:center;
+  border:1px solid var(--paper3)}
 .trip-hero #calBtn{background:rgba(255,255,255,.16);border-color:rgba(255,255,255,.4);color:#fff}
 .trip-hero #calBtn:hover{background:rgba(255,255,255,.28)}
 /* ── TRIP BAR ── */
@@ -256,9 +316,9 @@ body{font-family:var(--sans);background:var(--paper);color:var(--ink);min-height
 /* ── STATUS BAR ── */
 .status{display:flex;gap:0;margin-bottom:1.75rem;background:var(--paper);
   border:1px solid var(--paper3);border-radius:var(--r);overflow:hidden;box-shadow:var(--shadow-sm)}
-.status-item{flex:1;padding:12px 14px;border-right:1px solid var(--paper3)}
+.status-item{flex:1;min-width:0;padding:12px 14px;border-right:1px solid var(--paper3)}
 .status-item:last-child{border-right:none}
-.status-lbl{font-size:10px;text-transform:uppercase;letter-spacing:.08em;color:var(--ink3);font-weight:500}
+.status-lbl{font-size:10px;text-transform:uppercase;letter-spacing:.08em;color:var(--ink3);font-weight:500;white-space:normal}
 .status-val{font-size:14px;font-weight:500;color:var(--ink);margin-top:1px}
 .status-val.accent{color:var(--accent)}
 
@@ -270,14 +330,9 @@ body{font-family:var(--sans);background:var(--paper);color:var(--ink);min-height
 
 /* ── NL BAR ── */
 .nl-bar{background:var(--paper2);border:1px solid var(--paper3);border-radius:var(--r);
-  margin-bottom:1.25rem;overflow:hidden;transition:border-color .2s,background .2s;position:relative}
+  margin-bottom:1.25rem;overflow:hidden;transition:border-color .2s}
 .nl-bar:focus-within{border-color:var(--ink4)}
 .nl-bar.dialog-active{border-color:var(--accent);border-width:1.5px}
-.nl-bar.drag-over{border-color:var(--accent);border-width:1.5px;background:var(--paper3)}
-.nl-drop-hint{position:absolute;inset:0;display:none;align-items:center;justify-content:center;
-  gap:8px;background:var(--paper2);font-family:var(--sans);font-size:14px;color:var(--accent);
-  pointer-events:none;z-index:1}
-.nl-bar.drag-over .nl-drop-hint{display:flex}
 
 .nl-input-row{display:flex;align-items:center;gap:8px;padding:8px 12px}
 .nl-icon{color:var(--accent);font-size:16px;flex-shrink:0}
@@ -432,6 +487,7 @@ body{font-family:var(--sans);background:var(--paper);color:var(--ink);min-height
 .orphan-seg-sub{font-size:12px;color:var(--ink3);margin-top:2px}
 .orphan-actions{padding:10px 14px;display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .orphan-select{font-size:13px;padding:6px 10px;border:1px solid var(--paper3);border-radius:6px;background:var(--paper);color:var(--ink);flex:1;min-width:160px}
+/* i18n: nowrap, no wrap fallback — see budgets "inbox.assign_btn"/"inbox.discard_btn" in static/locales/_tight_budgets.json */
 .orphan-btn{font-size:13px;padding:6px 14px;border-radius:6px;border:none;cursor:pointer;font-weight:500;white-space:nowrap}
 .orphan-btn.primary{background:var(--accent);color:#fff}
 .orphan-btn.secondary{background:var(--paper2);color:var(--ink);border:1px solid var(--paper3)}
@@ -512,6 +568,21 @@ body{font-family:var(--sans);background:var(--paper);color:var(--ink);min-height
 .profile-save:disabled{opacity:.5;cursor:not-allowed}
 .profile-saved{font-size:12px;color:var(--green);margin-left:10px;opacity:0;transition:opacity .3s}
 .profile-saved.show{opacity:1}
+.trip-color-rows{display:flex;flex-direction:column;gap:8px}
+.trip-color-row{display:flex;align-items:center;gap:10px}
+.trip-color-dot{width:20px;height:20px;border-radius:50%;flex:0 0 auto;box-shadow:inset 0 0 0 1px rgba(0,0,0,.08)}
+.trip-color-row .form-input{max-width:240px}
+.trip-color-picker{display:flex;flex-wrap:wrap;gap:10px}
+.trip-color-swatch{width:32px;height:32px;border-radius:50%;border:2px solid transparent;cursor:pointer;
+  box-shadow:inset 0 0 0 1px rgba(0,0,0,.08);padding:0;transition:transform .1s}
+.trip-color-swatch:active{transform:scale(.92)}
+.trip-color-swatch.sel{border-color:var(--ink);box-shadow:0 0 0 2px var(--paper),0 0 0 4px var(--ink)}
+.trip-color-none{background:var(--paper2);color:var(--ink3);font-size:14px;display:flex;align-items:center;justify-content:center}
+.lang-wish-chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.lang-wish-chip{display:inline-flex;align-items:center;gap:6px;background:var(--paper2);border:1px solid var(--paper3);
+  border-radius:16px;padding:5px 8px 5px 12px;font-size:13px;color:var(--ink2)}
+.lang-wish-chip button{border:none;background:none;color:var(--ink3);font-size:15px;line-height:1;cursor:pointer;padding:0 2px}
+.lang-wish-chip button:hover{color:var(--red,#b03030)}
 .profile-anchor-nav{display:flex;gap:0;border-bottom:1px solid var(--paper3);margin-bottom:28px}
 .profile-anchor-nav a{font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.06em;color:var(--ink3);text-decoration:none;padding:8px 14px 9px;border-bottom:2px solid transparent;transition:color .15s,border-color .15s}
 .profile-anchor-nav a:hover{color:var(--ink)}
@@ -519,6 +590,7 @@ body{font-family:var(--sans);background:var(--paper);color:var(--ink);min-height
 .source-email-list{margin:0 0 16px;display:flex;flex-direction:column;gap:8px}
 .source-email-row{display:flex;align-items:center;gap:8px;padding:9px 12px;border:1px solid var(--paper3);border-radius:8px;background:var(--paper)}
 .source-email-addr{flex:1;font-size:14px;color:var(--ink);word-break:break-all}
+/* i18n: nowrap badge/button pair — see budgets "profile.resend"/"profile.remove" in static/locales/_tight_budgets.json */
 .source-email-badge{font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;padding:2px 7px;border-radius:10px;white-space:nowrap}
 .source-email-badge.confirmed{background:#e8f5e9;color:#2e7d32}
 .source-email-badge.pending{background:#fff8e1;color:#f57f17}
@@ -587,36 +659,59 @@ body{font-family:var(--sans);background:var(--paper);color:var(--ink);min-height
 .pdf-drop-sub{font-size:12px;color:var(--ink3);line-height:1.5}
 .pdf-progress{margin-top:10px;font-size:12px;color:var(--ink3);font-style:italic}
 #pdfFileInput{display:none}
-#imageFileInput{display:none}
 
 /* ── MODAL ── */
 .overlay{display:none;position:fixed;inset:0;background:rgba(26,24,20,.55);
   z-index:200;align-items:center;justify-content:center;backdrop-filter:blur(3px)}
 .overlay.open{display:flex}
-.modal{background:var(--paper);border-radius:12px;padding:18px 16px;width:100%;max-width:460px;
-  border:1px solid var(--paper3);max-height:88vh;overflow-y:auto;
+.modal{background:var(--paper);border-radius:20px;padding:20px 18px;width:100%;max-width:460px;
+  border:1px solid var(--paper3);max-height:88vh;overflow-y:auto;box-shadow:var(--shadow-md);
   animation:slideUp .2s ease both}
+.modal{position:relative}
+.modal-close{position:absolute;top:14px;right:14px;width:30px;height:30px;border:none;
+  background:var(--paper2);border-radius:50%;display:flex;align-items:center;justify-content:center;
+  font-size:17px;line-height:1;color:var(--ink3);cursor:pointer;z-index:1}
+.modal-close:hover{background:var(--paper3);color:var(--ink)}
+@media(max-width:700px){.modal-close{top:16px;right:14px}}
 @keyframes slideUp{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:translateY(0)}}
-.modal-title{font-family:var(--serif);font-size:18px;letter-spacing:-.02em;margin-bottom:12px}
+.modal-title{font-family:var(--serif);font-size:18px;letter-spacing:-.02em;margin-bottom:12px;padding-right:34px}
 .form-row{margin-bottom:9px}
 .form-label{font-size:10px;text-transform:uppercase;letter-spacing:.08em;color:var(--ink3);
   font-weight:500;display:block;margin-bottom:5px}
-.form-input{width:100%;padding:6px 9px;border:1px solid var(--paper3);border-radius:6px;
-  font-family:var(--sans);font-size:13px;background:var(--paper);color:var(--ink);
-  outline:none;transition:border-color .15s}
-.form-input:focus{border-color:var(--ink4);background:var(--paper)}
+.form-input{width:100%;padding:8px 11px;border:1px solid var(--paper3);border-radius:10px;
+  font-family:var(--sans);font-size:13px;background:var(--paper2);color:var(--ink);
+  outline:none;transition:all .15s}
+.form-input:focus{border-color:var(--accent);background:var(--paper);box-shadow:0 0 0 3px var(--grad-soft)}
 .form-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .type-picker{display:flex;flex-wrap:wrap;gap:5px}
-.type-btn{flex:1 1 58px;display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px 3px;
-  border:1px solid var(--paper3);border-radius:8px;cursor:pointer;background:var(--paper);
+.type-btn{flex:1 1 58px;display:flex;flex-direction:column;align-items:center;gap:4px;padding:9px 3px 8px;
+  border:1px solid var(--paper3);border-radius:12px;cursor:pointer;background:var(--paper);
   transition:all .15s;font-family:var(--sans)}
-.type-btn:hover{border-color:var(--ink4);background:var(--paper2)}
-.type-btn.sel{border-color:var(--ink);background:var(--ink);color:var(--paper)}
-.type-btn-icon{font-size:15px;line-height:1}
-.type-btn-lbl{font-size:9px;font-weight:500;letter-spacing:.04em;color:var(--ink3);text-transform:uppercase}
-.type-btn.sel .type-btn-lbl{color:var(--ink4)}
-.modal-footer{display:flex;gap:6px;justify-content:flex-end;margin-top:12px;
+.type-btn:hover{border-color:transparent;background:var(--paper2);transform:translateY(-1px)}
+.type-btn .type-btn-icon{width:26px;height:26px;border-radius:8px;display:flex;align-items:center;
+  justify-content:center;font-size:13px;background:var(--paper2);transition:all .15s}
+/* i18n: hard budget, confirmed by a live overflow bug ('Veranstaltung') — see budget "type.*.label" in static/locales/_tight_budgets.json */
+.type-btn-lbl{font-size:9px;font-weight:600;letter-spacing:.04em;color:var(--ink3);text-transform:uppercase}
+.type-btn.sel{border-color:transparent;background:var(--paper2);box-shadow:var(--shadow-sm)}
+.type-btn.sel .type-btn-lbl{color:var(--ink)}
+.type-btn[onclick*="'flight'"] .type-btn-icon,.type-btn.sel[onclick*="'flight'"] .type-btn-icon{background:var(--cat-flight)}
+.type-btn[onclick*="'hotel'"] .type-btn-icon,.type-btn.sel[onclick*="'hotel'"] .type-btn-icon{background:var(--cat-hotel)}
+.type-btn[onclick*="'train'"] .type-btn-icon,.type-btn.sel[onclick*="'train'"] .type-btn-icon{background:var(--cat-train)}
+.type-btn[onclick*="'car'"] .type-btn-icon,.type-btn.sel[onclick*="'car'"] .type-btn-icon{background:var(--cat-car)}
+.type-btn[onclick*="'taxi'"] .type-btn-icon,.type-btn.sel[onclick*="'taxi'"] .type-btn-icon{background:var(--cat-taxi)}
+.type-btn[onclick*="'activity'"] .type-btn-icon,.type-btn.sel[onclick*="'activity'"] .type-btn-icon{background:var(--cat-activity)}
+.type-btn:not([onclick*="'flight'"]):not([onclick*="'hotel'"]):not([onclick*="'train'"]):not([onclick*="'car'"]):not([onclick*="'taxi'"]):not([onclick*="'activity'"]) .type-btn-icon{background:var(--cat-other)}
+.type-btn .type-btn-icon{color:#fff;opacity:.55}
+.type-btn.sel .type-btn-icon,.type-btn:hover .type-btn-icon{opacity:1}
+.type-btn.sel{transform:scale(1.03)}
+/* i18n: no hard budget — this row wraps (see @media below) so long translations degrade gracefully instead of clipping */
+.modal-footer{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end;margin-top:12px;
   padding-top:10px;border-top:1px solid var(--paper3)}
+.modal-footer .btn{flex:0 0 auto;min-width:0;white-space:normal;text-align:center}
+@media(max-width:480px){
+  .modal-footer{flex-direction:column-reverse}
+  .modal-footer .btn{width:100%;justify-content:center;box-sizing:border-box}
+}
 .trip-modal{max-width:380px}
 
 .edit-assist-msg{font-size:12px;line-height:1.5;padding:6px 10px;border-radius:8px;max-width:95%}
@@ -755,11 +850,12 @@ body{font-family:var(--sans);background:var(--paper);color:var(--ink);min-height
 /* user pill in header */
 
 /* ── AVATAR ── */
-.avatar{width:28px;height:28px;border-radius:50%;background:var(--accent);
+.avatar{width:24px;height:24px;border-radius:50%;background:var(--paper2);
+  border:1.5px solid var(--paper3);
   display:flex;align-items:center;justify-content:center;
-  font-size:11px;font-weight:700;color:#fff;cursor:pointer;flex-shrink:0;
-  overflow:hidden;transition:opacity .15s;user-select:none}
-.avatar:hover{opacity:.85}
+  font-size:10px;font-weight:700;color:var(--ink2);cursor:pointer;flex-shrink:0;
+  overflow:hidden;transition:border-color .15s;user-select:none}
+.avatar:hover{border-color:var(--ink4)}
 .avatar img{width:100%;height:100%;object-fit:cover}
 
 .user-pill{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--ink2)}
@@ -780,27 +876,34 @@ body{font-family:var(--sans);background:var(--paper);color:var(--ink);min-height
   <div style="display:flex;align-items:center;gap:10px">
     <button class="btn btn-ghost btn-sm" id="mobMenuBtn" onclick="toggleSidebar()"
       style="display:none;font-size:18px;padding:2px 8px">☰</button>
-    <div class="logo" onclick="openHomeView()" style="cursor:pointer" title="Home"><div class="logo-dot">🧳</div>Traveldex</div>
+    <div class="logo" onclick="openHomeView()" style="cursor:pointer" title="Home" data-i18n-title="nav.home"><div class="logo-dot">🧳</div>Traveldex</div>
   </div>
   <div class="hdr-right" id="hdrUser">
-    <div id="hdrAvatar" class="avatar" style="display:none" onclick="openProfile()" title="Profile"></div>
-    <button class="btn btn-ghost btn-sm" onclick="openEditTrip()" id="editTripBtn" style="display:none">Edit trip</button>
-    <button class="btn btn-primary btn-sm" id="addSegBtn" onclick="openAddSeg()" style="display:none">+ Add segment</button>
+    <div id="hdrAvatar" class="avatar" style="display:none" onclick="openProfile()" title="Profile" data-i18n-title="nav.profile"></div>
+    <button class="btn btn-ghost btn-sm" onclick="openEditTrip()" id="editTripBtn" style="display:none" data-i18n="nav.edit_trip">Edit trip</button>
+    <button class="btn btn-primary btn-sm" id="addSegBtn" onclick="openAddSeg()" style="display:none" data-i18n="nav.add_segment">+ Add segment</button>
   </div>
 </header>
 <input type="file" id="pdfFileInput" accept=".pdf,application/pdf" onchange="handlePdfFile(this.files[0])">
-<input type="file" id="imageFileInput" accept="image/*,.heic,.heif" multiple onchange="handleImageFiles(this.files)">
 <div class="mob-overlay" id="mobOverlay" onclick="toggleSidebar()"></div>
-<button id="mobFab" onclick="openAddSeg()">＋ Add segment</button>
+<div id="mobFabBar">
+  <div class="mob-fab-actions" id="mobFabActions">
+    <button class="mob-fab-btn" onclick="fabAction('openPlanner')"><span class="mob-fab-icon">✦</span><span class="mob-fab-label" data-i18n="fab.ai">AI</span></button>
+    <button class="mob-fab-btn" onclick="fabAction('openAddSeg')"><span class="mob-fab-icon">＋</span><span class="mob-fab-label" data-i18n="fab.manual">Manual</span></button>
+    <button class="mob-fab-btn" onclick="fabAction('triggerPdfUpload')"><span class="mob-fab-icon">📄</span><span class="mob-fab-label" data-i18n="fab.upload">Upload</span></button>
+  </div>
+  <button id="mobFabToggle" onclick="toggleFabBar()" aria-label="Add" data-i18n-title="common.add" title="Add">＋</button>
+</div>
+<div class="mob-overlay" id="mobFabScrim" onclick="collapseFabBar()"></div>
 
 <div class="app">
 <nav class="sidebar" id="sidebar">
   <div class="sidebar-scroll">
     <div id="sidebarContent"><!-- rendered by JS --></div>
-    <div class="sidebar-new" onclick="openNewTrip()">＋ New trip</div>
-    <div class="sidebar-new" onclick="openPlanner()" style="color:var(--ink3);font-size:12px">✦ Plan with AI</div>
+    <div class="sidebar-new" onclick="openNewTrip()" data-i18n="nav.new_trip">＋ New trip</div>
+    <div class="sidebar-new" onclick="openPlanner()" style="color:var(--ink3);font-size:12px" data-i18n="nav.plan_with_ai">✦ Plan with AI</div>
     <div class="inbox-nav" id="inboxNav" onclick="openInbox()">
-      <span>📬 Inbox</span>
+      <span data-i18n="nav.inbox">📬 Inbox</span>
       <span class="inbox-badge" id="inboxBadge" style="display:none">0</span>
     </div>
   </div>
@@ -808,19 +911,19 @@ body{font-family:var(--sans);background:var(--paper);color:var(--ink);min-height
     <div id="sidebarUserBlock" style="display:none">
       <div class="sidebar-profile" onclick="openProfile()" style="gap:8px">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;color:var(--ink3)"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 3.6-7 8-7s8 3 8 7"/></svg>
-        <span style="font-size:13px;color:var(--ink2)">Profile</span>
+        <span style="font-size:13px;color:var(--ink2)" data-i18n="nav.profile">Profile</span>
       </div>
       <div class="sidebar-profile" onclick="openSettings()">
         <span class="sidebar-profile-icon" style="font-size:13px">⚙</span>
-        <span>Settings</span>
+        <span data-i18n="nav.settings">Settings</span>
       </div>
       <div class="sidebar-feedback-link" onclick="openFeedback();closeSidebar()">
         <span style="font-size:13px">💬</span>
-        <span>Report a bug / Request a feature</span>
+        <span data-i18n="nav.feedback_link">Report a bug / Request a feature</span>
       </div>
       <div class="sidebar-profile" onclick="doLogout()">
         <span class="sidebar-profile-icon" style="font-size:13px">↪</span>
-        <span>Sign out</span>
+        <span data-i18n="nav.sign_out">Sign out</span>
       </div>
     </div>
 
@@ -834,19 +937,18 @@ body{font-family:var(--sans);background:var(--paper);color:var(--ink);min-height
 
   <!-- TRIP HERO -->
   <div class="trip-hero" id="tripHero">
+    <button class="hero-edit-btn" onclick="openEditTrip()" title="Edit trip" data-i18n-title="nav.edit_trip" aria-label="Edit trip">✎</button>
     <div class="trip-bar" id="tripBar">
       <div style="position:relative">
-        <span class="trip-name" id="tripName" onclick="openEditTrip()" title="Edit trip">—</span>
+        <span class="trip-name" id="tripName" onclick="openEditTrip()" title="Edit trip" data-i18n-title="nav.edit_trip">—</span>
       </div>
       <span class="trip-meta" id="tripMeta"></span>
-      <button class="btn btn-ghost btn-sm" id="calBtn" onclick="openCalendarModal()" title="Subscribe to calendar" style="display:none;font-size:13px">📅</button>
+      <button class="btn btn-ghost btn-sm" id="calBtn" onclick="openCalendarModal()" title="Subscribe to calendar" data-i18n-title="trip.subscribe_calendar" style="display:none;font-size:13px">📅</button>
     </div>
   </div>
 
   <!-- NL / DIALOG BAR -->
   <div class="nl-bar" id="nlBar">
-    <!-- drag-and-drop overlay -->
-    <div class="nl-drop-hint" id="nlDropHint">📎 Drop a PDF or photo to add it</div>
     <!-- summary card -->
     <div id="summaryArea"></div>
     <!-- dialog thread: oldest at top, newest just above input -->
@@ -857,63 +959,61 @@ body{font-family:var(--sans);background:var(--paper);color:var(--ink);min-height
     <div class="nl-input-row">
       <span class="nl-icon">✦</span>
       <input class="nl-input" id="nlInput"
-        placeholder="Type a booking, drop a PDF or photo, or paste a screenshot…"
+        placeholder="e.g. flight ZRH to HRG Oct 10 07:15 Swiss LX392…"
+        data-i18n-placeholder="dialog.nl_input_placeholder"
         onkeydown="handleNlKey(event)">
-      <button class="btn btn-ghost btn-sm" onclick="triggerAttachUpload()" id="tripAttachBtn" style="display:none" title="Attach a PDF or photo of a booking">📎</button>
-      <button class="btn btn-primary btn-sm" id="nlBtn" onclick="nlSubmit()">Add</button>
+      <button class="btn btn-primary btn-sm" id="nlBtn" onclick="nlSubmit()" data-i18n="dialog.add_btn">Add</button>
       <button class="btn btn-ghost btn-sm" id="nlCancelBtn" onclick="cancelDialog()" style="display:none">✕</button>
     </div>
   </div>
-  <input type="file" id="attachFileInput" accept=".pdf,application/pdf,image/*,.heic,.heif" multiple
-    style="display:none" onchange="handleAttachFiles(this.files)">
 
   <!-- BANNER -->
   <div class="banner banner-warn" id="reviewBanner" style="display:none">
     <span>⚠</span>
     <span id="reviewText"></span>
     <button class="btn btn-ghost btn-sm" style="margin-left:auto"
-      onclick="document.getElementById('reviewBanner').style.display='none'">Dismiss</button>
+      onclick="document.getElementById('reviewBanner').style.display='none'" data-i18n="trip.dismiss">Dismiss</button>
   </div>
 
   <!-- STATUS BAR -->
   <div class="status" id="statusBar" style="display:none">
-    <div class="status-item"><div class="status-lbl">🛫 Departs</div><div class="status-val" id="sDep">—</div></div>
-    <div class="status-item"><div class="status-lbl">🛬 Returns</div><div class="status-val" id="sRet">—</div></div>
-    <div class="status-item"><div class="status-lbl">📋 Segments</div><div class="status-val" id="sSeg">0</div></div>
-    <div class="status-item"><div class="status-lbl">➜ Next up</div><div class="status-val accent" id="sNext">—</div></div>
+    <div class="status-item"><div class="status-lbl" data-i18n="trip.status_departs">🛫 Departs</div><div class="status-val" id="sDep">—</div></div>
+    <div class="status-item"><div class="status-lbl" data-i18n="trip.status_returns">🛬 Returns</div><div class="status-val" id="sRet">—</div></div>
+    <div class="status-item"><div class="status-lbl" data-i18n="trip.status_segments">📋 Segments</div><div class="status-val" id="sSeg">0</div></div>
   </div>
 
   <!-- TIMELINE -->
-  <div id="timeline"><div class="loading">Loading…</div></div>
+  <div id="timeline"><div class="loading" data-i18n="common.loading">Loading…</div></div>
 
 </main>
 </div><!-- .app -->
 
 <!-- ══════════ ADD / EDIT SEGMENT MODAL ══════════ -->
-<div class="overlay" id="segOverlay">
+<div class="overlay" id="segOverlay" onclick="if(event.target===this)closeSegModal()">
 <div class="modal">
+  <button class="modal-close" onclick="closeSegModal()" aria-label="Close">×</button>
   <div class="modal-title" id="segModalTitle">Add segment</div>
   <div id="segFormFields">
   <div class="form-row">
     <label class="form-label">Type</label>
     <div class="type-picker" id="typePicker">
-      <button class="type-btn sel" onclick="pickType(this,'flight')"><span class="type-btn-icon">✈</span><span class="type-btn-lbl">Flight</span></button>
-      <button class="type-btn" onclick="pickType(this,'hotel')"><span class="type-btn-icon">🏨</span><span class="type-btn-lbl">Hotel</span></button>
-      <button class="type-btn" onclick="pickType(this,'train')"><span class="type-btn-icon">🚂</span><span class="type-btn-lbl">Train</span></button>
-      <button class="type-btn" onclick="pickType(this,'taxi')"><span class="type-btn-icon">🚕</span><span class="type-btn-lbl">Taxi</span></button>
-      <button class="type-btn" onclick="pickType(this,'car')"><span class="type-btn-icon">🚗</span><span class="type-btn-lbl">Car</span></button>
-      <button class="type-btn" onclick="pickType(this,'activity')"><span class="type-btn-icon">🎯</span><span class="type-btn-lbl">Activity</span></button>
-      <button class="type-btn" onclick="pickType(this,'event')"><span class="type-btn-icon">📅</span><span class="type-btn-lbl">Event</span></button>
-      <button class="type-btn" onclick="pickType(this,'meeting')"><span class="type-btn-icon">🤝</span><span class="type-btn-lbl">Meeting</span></button>
-      <button class="type-btn" onclick="pickType(this,'appointment')"><span class="type-btn-icon">🩺</span><span class="type-btn-lbl">Appt.</span></button>
-      <button class="type-btn" onclick="pickType(this,'other')"><span class="type-btn-icon">📌</span><span class="type-btn-lbl">Other</span></button>
+      <button class="type-btn sel" onclick="pickType(this,'flight')"><span class="type-btn-icon">✈</span><span class="type-btn-lbl" data-i18n="type.flight.label">Flight</span></button>
+      <button class="type-btn" onclick="pickType(this,'hotel')"><span class="type-btn-icon">🏨</span><span class="type-btn-lbl" data-i18n="type.hotel.label">Hotel</span></button>
+      <button class="type-btn" onclick="pickType(this,'train')"><span class="type-btn-icon">🚂</span><span class="type-btn-lbl" data-i18n="type.train.label">Train</span></button>
+      <button class="type-btn" onclick="pickType(this,'taxi')"><span class="type-btn-icon">🚕</span><span class="type-btn-lbl" data-i18n="type.taxi.label">Taxi</span></button>
+      <button class="type-btn" onclick="pickType(this,'car')"><span class="type-btn-icon">🚗</span><span class="type-btn-lbl" data-i18n="type.car.label">Car</span></button>
+      <button class="type-btn" onclick="pickType(this,'activity')"><span class="type-btn-icon">🎯</span><span class="type-btn-lbl" data-i18n="type.activity.label">Activity</span></button>
+      <button class="type-btn" onclick="pickType(this,'event')"><span class="type-btn-icon">📅</span><span class="type-btn-lbl" data-i18n="type.event.label">Event</span></button>
+      <button class="type-btn" onclick="pickType(this,'meeting')"><span class="type-btn-icon">🤝</span><span class="type-btn-lbl" data-i18n="type.meeting.label">Meeting</span></button>
+      <button class="type-btn" onclick="pickType(this,'appointment')"><span class="type-btn-icon">🩺</span><span class="type-btn-lbl" data-i18n="type.appointment.label_short">Appt.</span></button>
+      <button class="type-btn" onclick="pickType(this,'other')"><span class="type-btn-icon">📌</span><span class="type-btn-lbl" data-i18n="type.other.label">Other</span></button>
       <span id="customTypeBtns"></span>
-      <button class="type-btn" id="addTypeBtn" type="button" onclick="toggleAddTypeForm()"><span class="type-btn-icon">➕</span><span class="type-btn-lbl">Add type</span></button>
+      <button class="type-btn" id="addTypeBtn" type="button" onclick="toggleAddTypeForm()"><span class="type-btn-icon">➕</span><span class="type-btn-lbl" data-i18n="type.add_type_btn">Add type</span></button>
     </div>
     <div id="addTypeForm" style="display:none;margin-top:8px;gap:6px;align-items:center">
       <input class="form-input" id="newTypeIcon" maxlength="4" placeholder="📌" style="width:48px;text-align:center;flex:0 0 auto">
-      <input class="form-input" id="newTypeLabel" maxlength="40" placeholder="New type name, e.g. Memorial visit" style="flex:1 1 auto">
-      <button class="btn btn-accent btn-sm" type="button" onclick="saveNewType()">Save</button>
+      <input class="form-input" id="newTypeLabel" maxlength="40" placeholder="New type name, e.g. Memorial visit" data-i18n-placeholder="type.new_type_placeholder" style="flex:1 1 auto">
+      <button class="btn btn-accent btn-sm" type="button" onclick="saveNewType()" data-i18n="common.save">Save</button>
       <button class="btn btn-ghost btn-sm" type="button" onclick="toggleAddTypeForm(false)">✕</button>
     </div>
   </div>
@@ -926,6 +1026,10 @@ body{font-family:var(--sans);background:var(--paper);color:var(--ink);min-height
       <label class="form-label" id="lblTo">To</label>
       <input class="form-input" id="fTo" placeholder="e.g. HRG or Hurghada">
     </div>
+  </div>
+  <div class="form-row" id="addressRow">
+    <label class="form-label">Address</label>
+    <input class="form-input" id="fAddress" placeholder="Street address">
   </div>
   <div class="form-row" id="carrierRow">
     <label class="form-label" id="lblCarrier">Carrier / Name</label>
@@ -963,30 +1067,26 @@ body{font-family:var(--sans);background:var(--paper);color:var(--ink);min-height
   </div>
   <div class="form-grid">
     <div class="form-row">
-      <label class="form-label">Timezone (dep)</label>
+      <label class="form-label" data-i18n="seg.timezone_dep">Timezone (dep)</label>
       <input class="form-input" id="fDepTz" placeholder="Europe/Zurich">
     </div>
     <div class="form-row">
-      <label class="form-label">Confirmation ref</label>
+      <label class="form-label" data-i18n="seg.confirmation_ref">Confirmation ref</label>
       <input class="form-input" id="fRef" placeholder="LX3K9M">
     </div>
   </div>
   <div class="form-row">
-    <label class="form-label">Notes (optional)</label>
+    <label class="form-label" data-i18n="seg.notes_optional">Notes (optional)</label>
     <input class="form-input" id="fNotes" placeholder="Seat 12A, terminal 2…">
   </div>
   <div id="hotelFields" style="display:none">
-    <div class="form-row">
-      <label class="form-label">Address</label>
-      <input class="form-input" id="fHotelAddress" placeholder="Rua Bandeira Paulista, 555, Sao Paulo">
-    </div>
     <div class="form-grid">
       <div class="form-row">
-        <label class="form-label">Phone</label>
+        <label class="form-label" data-i18n="seg.phone">Phone</label>
         <input class="form-input" id="fHotelPhone" placeholder="Phone number">
       </div>
       <div class="form-row">
-        <label class="form-label">Room type</label>
+        <label class="form-label" data-i18n="seg.room_type">Room type</label>
         <input class="form-input" id="fHotelRoom" placeholder="Queen Studio Suite">
       </div>
     </div>
@@ -994,66 +1094,68 @@ body{font-family:var(--sans);background:var(--paper);color:var(--ink);min-height
   <div id="taxiFields" style="display:none">
     <div class="form-grid">
       <div class="form-row">
-        <label class="form-label">Phone</label>
+        <label class="form-label" data-i18n="seg.phone">Phone</label>
         <input class="form-input" id="fTaxiPhone" placeholder="Phone number">
       </div>
       <div class="form-row">
-        <label class="form-label">Driver name</label>
+        <label class="form-label" data-i18n="seg.driver_name">Driver name</label>
         <input class="form-input" id="fTaxiDriver" placeholder="Mr. Alvaro">
       </div>
     </div>
   </div>
   <div style="display:flex;align-items:center;gap:8px;margin-bottom:4px">
     <input type="checkbox" id="fConfirmed" style="accent-color:var(--green)">
-    <label for="fConfirmed" style="font-size:13px;color:var(--ink2);cursor:pointer">Mark as confirmed</label>
+    <label for="fConfirmed" style="font-size:13px;color:var(--ink2);cursor:pointer" data-i18n="seg.mark_confirmed">Mark as confirmed</label>
   </div>
   </div><!-- /segFormFields -->
   <!-- Inline assistant chat -->
   <div id="editAssistPanel" style="display:none;padding:4px 0 8px">
     <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px">
       <div style="font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.07em;color:var(--ink3)">✦ Assistant</div>
-      <button class="btn btn-ghost btn-sm" onclick="toggleEditAssist()" style="font-size:12px;padding:2px 8px">← Back to form</button>
+      <button class="btn btn-ghost btn-sm" onclick="toggleEditAssist()" style="font-size:12px;padding:2px 8px" data-i18n="seg.back_to_form">← Back to form</button>
     </div>
     <div id="editAssistThread" style="display:flex;flex-direction:column;gap:6px;min-height:260px;max-height:460px;overflow-y:auto;margin-bottom:10px"></div>
     <div style="display:flex;gap:6px;align-items:center">
-      <input class="form-input" id="editAssistInput" placeholder="e.g. set seat 12A, add terminal…" onkeydown="if(event.key==='Enter')editAssistSend()" style="font-size:13px">
-      <button class="btn btn-primary btn-sm" onclick="editAssistSend()" style="white-space:nowrap">Send</button>
+      <input class="form-input" id="editAssistInput" placeholder="e.g. set seat 12A, add terminal…" data-i18n-placeholder="seg.assist_input_placeholder" onkeydown="if(event.key==='Enter')editAssistSend()" style="font-size:13px">
+      <button class="btn btn-primary btn-sm" onclick="editAssistSend()" style="white-space:nowrap" data-i18n="common.send">Send</button>
     </div>
   </div>
   <div class="modal-footer">
-    <button class="btn btn-ghost" onclick="closeSegModal()">Cancel</button>
-    <button class="btn btn-ghost" onclick="toggleEditAssist()" id="editAssistBtn" style="display:inline-flex">✦ Ask assistant</button>
-    <button class="btn btn-ghost" id="editEnrichBtn" onclick="enrichFromEdit()" style="display:none">⟳ Enrich</button>
-    <button class="btn btn-primary" id="segSaveBtn" onclick="saveSeg()">Save segment</button>
+    <button class="btn btn-ghost" onclick="closeSegModal()" data-i18n="common.cancel">Cancel</button>
+    <button class="btn btn-ghost" onclick="toggleEditAssist()" id="editAssistBtn" style="display:inline-flex" data-i18n="seg.ask_assistant">✦ Ask assistant</button>
+    <button class="btn btn-ghost" id="editEnrichBtn" onclick="enrichFromEdit()" style="display:none" data-i18n="seg.enrich_btn">⟳ Enrich</button>
+    <button class="btn btn-primary" id="segSaveBtn" onclick="saveSeg()" data-i18n="seg.save_segment">Save segment</button>
   </div>
 </div>
 </div>
 
 
 <!-- ══════════ SEGMENT DETAILS MODAL ══════════ -->
-<div class="overlay" id="segDetailsOverlay">
+<div class="overlay" id="segDetailsOverlay" onclick="if(event.target===this)closeSegDetails()">
 <div class="modal" style="max-width:480px">
+  <button class="modal-close" onclick="closeSegDetails()" aria-label="Close">×</button>
   <div class="modal-title" id="segDetailsTitle">Flight details</div>
   <div id="segDetailsBody" style="display:grid;grid-template-columns:repeat(2,1fr);gap:10px 16px;padding:4px 0 16px"></div>
   <div class="modal-footer">
-    <button class="btn btn-ghost" onclick="closeSegDetails()">Close</button>
-    <button class="btn btn-ghost" id="segDetailsEnrichBtn" onclick="enrichFromDetails()">⟳ Enrich</button>
-    <button class="btn btn-primary" onclick="editFromDetails()">Edit</button>
+    <button class="btn btn-ghost" onclick="closeSegDetails()" data-i18n="common.close">Close</button>
+    <button class="btn btn-ghost" id="segDetailsEnrichBtn" onclick="enrichFromDetails()" data-i18n="seg.enrich_btn">⟳ Enrich</button>
+    <button class="btn btn-primary" onclick="editFromDetails()" data-i18n="timeline.edit_btn">Edit</button>
   </div>
 </div>
 </div>
 
 <!-- ══════════ NEW TRIP MODAL ══════════ -->
-<div class="overlay" id="tripOverlay">
+<div class="overlay" id="tripOverlay" onclick="if(event.target===this)closeTripModal()">
 <div class="modal trip-modal">
-  <div class="modal-title">New trip</div>
+  <button class="modal-close" onclick="closeTripModal()" aria-label="Close">×</button>
+  <div class="modal-title" data-i18n="trip.new_trip_modal_title">New trip</div>
   <div class="form-row">
-    <label class="form-label">Trip name</label>
-    <input class="form-input" id="tName" placeholder="Trip name">
+    <label class="form-label" data-i18n="trip.trip_name">Trip name</label>
+    <input class="form-input" id="tName" placeholder="Trip name" data-i18n-placeholder="trip.trip_name">
   </div>
   <div class="form-grid">
     <div class="form-row">
-      <label class="form-label">Start date</label>
+      <label class="form-label" data-i18n="trip.start_date">Start date</label>
       <div class="datepicker-wrap">
         <input class="form-input" id="tStart" placeholder="15.05.2026" maxlength="10" autocomplete="off"
                onfocus="showCal('tStart','tStartCal')" oninput="parseDate(this.value)&&hideCal('tStartCal')">
@@ -1061,7 +1163,7 @@ body{font-family:var(--sans);background:var(--paper);color:var(--ink);min-height
       </div>
     </div>
     <div class="form-row">
-      <label class="form-label">End date</label>
+      <label class="form-label" data-i18n="trip.end_date">End date</label>
       <div class="datepicker-wrap">
         <input class="form-input" id="tEnd" placeholder="19.05.2026" maxlength="10" autocomplete="off"
                onfocus="showCal('tEnd','tEndCal')" oninput="parseDate(this.value)&&hideCal('tEndCal')">
@@ -1071,69 +1173,107 @@ body{font-family:var(--sans);background:var(--paper);color:var(--ink);min-height
   </div>
   <!-- Trip assistant -->
   <div style="border-top:1px solid var(--paper3);margin-top:12px;padding-top:10px">
-    <div style="font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.07em;color:var(--ink3);margin-bottom:6px">✦ Create with assistant</div>
+    <div style="font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.07em;color:var(--ink3);margin-bottom:6px" data-i18n="trip.create_with_assistant">✦ Create with assistant</div>
     <div id="tripAssistThread" style="display:flex;flex-direction:column;gap:5px;max-height:300px;overflow-y:auto;margin-bottom:6px"></div>
     <div style="display:flex;gap:6px">
-      <input class="form-input" id="tripAssistInput" placeholder='e.g. "Berlin trip 3–7 June"'
+      <input class="form-input" id="tripAssistInput" placeholder='e.g. "Berlin trip 3–7 June"' data-i18n-placeholder="trip.assist_input_placeholder"
              onkeydown="if(event.key==='Enter')tripAssistSend()" style="font-size:13px">
-      <button class="btn btn-primary btn-sm" onclick="tripAssistSend()">Go</button>
+      <button class="btn btn-primary btn-sm" onclick="tripAssistSend()" data-i18n="trip.go_btn">Go</button>
     </div>
   </div>
   <div class="modal-footer">
-    <button class="btn btn-ghost" onclick="closeTripModal()">Cancel</button>
-    <button class="btn btn-primary" onclick="saveTrip()">Create trip</button>
+    <button class="btn btn-ghost" onclick="closeTripModal()" data-i18n="common.cancel">Cancel</button>
+    <button class="btn btn-primary" onclick="saveTrip()" data-i18n="trip.create_trip_btn">Create trip</button>
   </div>
 </div>
 </div>
 
 <!-- ══════════ MOVE SEGMENT MODAL ══════════ -->
-<div class="overlay" id="moveSegOverlay">
+<div class="overlay" id="moveSegOverlay" onclick="if(event.target===this)document.getElementById('moveSegOverlay').classList.remove('open')">
 <div class="modal" style="max-width:360px">
-  <div class="modal-title">Move segment to…</div>
+  <button class="modal-close" onclick="document.getElementById('moveSegOverlay').classList.remove('open')" aria-label="Close">×</button>
+  <div class="modal-title" data-i18n="seg.move_to">Move segment to…</div>
   <div id="moveTripList" style="margin:8px 0 16px;display:flex;flex-direction:column;gap:6px"></div>
   <div class="modal-footer">
-    <button class="btn btn-ghost" onclick="document.getElementById('moveSegOverlay').classList.remove('open')">Cancel</button>
+    <button class="btn btn-ghost" onclick="document.getElementById('moveSegOverlay').classList.remove('open')" data-i18n="common.cancel">Cancel</button>
   </div>
 </div>
 </div>
 
 <!-- ══════════ DATE GUARDRAIL MODAL ══════════ -->
-<div class="overlay" id="calendarOverlay">
+<div class="overlay" id="calendarOverlay" onclick="if(event.target===this)closeCalendarModal()">
   <div class="modal" style="max-width:480px">
-    <div class="modal-title">📅 Subscribe to calendar</div>
+    <button class="modal-close" onclick="closeCalendarModal()" aria-label="Close">×</button>
+    <div class="modal-title" data-i18n="cal.title">📅 Subscribe to calendar</div>
     <div id="calModalBody">
       <div class="cal-modal-section">
-        <span class="cal-modal-label">This trip</span>
+        <span class="cal-modal-label" data-i18n="cal.this_trip">This trip</span>
         <div class="cal-url-row">
-          <div class="cal-url-box" id="calTripUrl">Loading…</div>
-          <button class="cal-copy-btn" onclick="copyCalUrl('calTripUrl')">Copy</button>
-          <a class="cal-webcal-btn" id="calTripWebcal" href="#" target="_blank">Open</a>
+          <div class="cal-url-box" id="calTripUrl" data-i18n="common.loading">Loading…</div>
+          <button class="cal-copy-btn" onclick="copyCalUrl('calTripUrl')" data-i18n="cal.copy">Copy</button>
+          <a class="cal-webcal-btn" id="calTripWebcal" href="#" target="_blank" data-i18n="cal.open">Open</a>
         </div>
-        <div class="cal-hint">Subscribes your calendar app to this trip only — updates automatically.</div>
+        <div class="cal-hint" data-i18n="cal.this_trip_hint">Subscribes your calendar app to this trip only — updates automatically.</div>
       </div>
       <div class="cal-modal-section">
-        <span class="cal-modal-label">All my trips</span>
+        <span class="cal-modal-label" data-i18n="cal.all_trips">All my trips</span>
         <div class="cal-url-row">
-          <div class="cal-url-box" id="calUserUrl">Loading…</div>
-          <button class="cal-copy-btn" onclick="copyCalUrl('calUserUrl')">Copy</button>
-          <a class="cal-webcal-btn" id="calUserWebcal" href="#" target="_blank">Open</a>
+          <div class="cal-url-box" id="calUserUrl" data-i18n="common.loading">Loading…</div>
+          <button class="cal-copy-btn" onclick="copyCalUrl('calUserUrl')" data-i18n="cal.copy">Copy</button>
+          <a class="cal-webcal-btn" id="calUserWebcal" href="#" target="_blank" data-i18n="cal.open">Open</a>
         </div>
-        <div class="cal-hint">One feed for every trip in your account — past and upcoming.</div>
+        <div class="cal-hint" data-i18n="cal.all_trips_hint">One feed for every trip in your account — past and upcoming.</div>
       </div>
-      <div class="cal-hint" style="margin-top:4px;padding-top:14px;border-top:1px solid var(--paper3)">
+      <div class="cal-hint" style="margin-top:4px;padding-top:14px;border-top:1px solid var(--paper3)" data-i18n-html="cal.how_to_subscribe">
         <strong>How to subscribe:</strong> Click <em>Open</em> to add directly in Apple Calendar or Outlook.
         In Google Calendar: Other calendars → + → From URL → paste the link.
         Traveldex will refresh the feed every hour.
       </div>
     </div>
     <div class="modal-footer">
-      <button class="btn btn-ghost" onclick="closeCalendarModal()">Close</button>
+      <button class="btn btn-ghost" onclick="closeCalendarModal()" data-i18n="common.close">Close</button>
     </div>
   </div>
 </div>
 
-<div class="overlay" id="guardrailOverlay">
+<div class="overlay" id="welcomeOverlay" onclick="if(event.target===this)closeWelcomeModal()">
+  <div class="modal" style="max-width:440px">
+    <button class="modal-close" onclick="closeWelcomeModal()" aria-label="Close">×</button>
+    <div class="modal-title">✦ Welcome to Traveldex</div>
+    <div style="font-size:13px;color:var(--ink2);line-height:1.6">
+      <p style="margin:0 0 14px">Three ways to build a trip — use whichever's fastest:</p>
+      <div style="display:flex;flex-direction:column;gap:10px;margin-bottom:16px">
+        <div style="display:flex;gap:10px;align-items:flex-start">
+          <span style="font-size:16px">📬</span>
+          <span><strong style="color:var(--ink)">Forward a booking email</strong> to
+            <span style="font-family:var(--mono);color:var(--accent)">add@traveldex.ch</span> —
+            it shows up in your Inbox, parsed automatically.</span>
+        </div>
+        <div style="display:flex;gap:10px;align-items:flex-start">
+          <span style="font-size:16px">📄</span>
+          <span><strong style="color:var(--ink)">Upload a PDF or photo</strong> of a confirmation,
+            ticket, or boarding pass from the home screen.</span>
+        </div>
+        <div style="display:flex;gap:10px;align-items:flex-start">
+          <span style="font-size:16px">✦</span>
+          <span><strong style="color:var(--ink)">Tell the AI planner</strong> what you're doing —
+            it drafts the itinerary for you.</span>
+        </div>
+      </div>
+      <p style="margin:0;font-size:12px;color:var(--ink3)">
+        This is an early beta — if something's broken or missing, use the
+        🐛 report link and it'll reach me directly.
+      </p>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-primary" onclick="closeWelcomeModal()" data-i18n="welcome.got_it">Got it</button>
+    </div>
+  </div>
+</div>
+
+<div class="overlay" id="guardrailOverlay" onclick="if(event.target===this)closeGuardrail()">
 <div class="modal" style="max-width:400px">
+  <button class="modal-close" onclick="closeGuardrail()" aria-label="Close">×</button>
   <div class="modal-title" id="guardrailTitle">⚠ Date outside trip range</div>
   <p id="guardrailMsg" style="font-size:13px;color:var(--text-secondary);margin:0 0 16px;white-space:pre-line"></p>
   <div id="guardrailActions" style="display:flex;flex-direction:column;gap:8px"></div>
@@ -1144,9 +1284,25 @@ body{font-family:var(--sans);background:var(--paper);color:var(--ink);min-height
 </div>
 
 <!-- ══════════ EDIT TRIP MODAL ══════════ -->
-<div class="overlay" id="editTripOverlay">
+<div class="overlay" id="editTripOverlay" onclick="if(event.target===this)closeEditTripModal()">
 <div class="modal trip-modal" style="max-width:480px">
-  <div class="modal-title">Edit trip</div>
+  <button class="modal-close" onclick="closeEditTripModal()" aria-label="Close">×</button>
+  <div class="modal-title" data-i18n="nav.edit_trip">Edit trip</div>
+  <div class="form-row">
+    <label class="form-label" data-i18n="trip.cover_photo_label">Cover photo</label>
+    <div class="et-cover-row">
+      <div class="et-cover-preview" id="etCoverPreview"></div>
+      <div style="display:flex;flex-direction:column;gap:6px">
+        <button type="button" class="btn btn-ghost btn-sm" onclick="triggerCoverUpload()" data-i18n="trip.change_photo">Change photo</button>
+        <button type="button" class="btn btn-ghost btn-sm" id="etCoverRemoveBtn" onclick="removeCoverPhoto()" style="display:none;color:var(--danger)" data-i18n="trip.remove_photo">Remove photo</button>
+      </div>
+      <input type="file" id="coverFileInput" accept="image/*" style="display:none" onchange="handleCoverFile(this.files[0])">
+    </div>
+  </div>
+  <div class="form-row">
+    <label class="form-label" data-i18n="trip.color_label">Trip color</label>
+    <div class="trip-color-picker" id="etColorPicker"></div>
+  </div>
   <div class="form-row">
     <label class="form-label">Trip name</label>
     <input class="form-input" id="etName" placeholder="Trip name">
@@ -1173,16 +1329,15 @@ body{font-family:var(--sans);background:var(--paper);color:var(--ink);min-height
     <label class="form-label">Notes / description</label>
     <textarea class="form-input" id="etDesc" placeholder="Notes…" rows="3" style="resize:vertical"></textarea>
   </div>
-  <div class="modal-footer" style="justify-content:space-between">
-    <button class="btn btn-danger btn-sm" onclick="deleteTrip()">Delete trip</button>
-    <div style="display:flex;gap:8px">
-      <button class="btn btn-ghost" onclick="closeEditTripModal()">Cancel</button>
-      <button class="btn btn-primary" onclick="updateTrip()">Save changes</button>
-    </div>
+  <div class="modal-footer">
+    <button class="btn btn-danger btn-sm" onclick="deleteTrip()" style="margin-right:auto">Delete trip</button>
+    <button class="btn btn-ghost" onclick="closeEditTripModal()">Cancel</button>
+    <button class="btn btn-primary" onclick="updateTrip()">Save changes</button>
   </div>
 </div>
 </div>
 
+<script src="/js/i18n.js"></script>
 <script>
 // ── CONFIG ───────────────────────────────────────────────────
 const API = '';
@@ -1226,49 +1381,67 @@ async function boot() {
     currentUser = await r.json();
   } catch(e) { showAuthScreen(); return; }
 
+  await window.i18nReady;
+  if (currentUser.language && SUPPORTED_LOCALES.includes(currentUser.language) && currentUser.language !== LOCALE) {
+    await loadLocale(currentUser.language);
+    localStorage.setItem('wp_lang', currentUser.language);
+  }
+
   // Authenticated — render app
   hideAuthScreen();
   renderUserPill();
   if (window.innerWidth <= 700) document.getElementById('mobMenuBtn').style.display = 'inline-flex';
-  if (window.innerWidth <= 700) document.getElementById('mobFab').style.display = 'flex';
+  if (window.innerWidth <= 700) document.getElementById('mobFabBar').style.display = 'flex';
   await loadCustomTypes();
   await loadTrips();
   await loadOrphans();
   await loadUsageWidget();
-  route();
+  await routeFromLocation();
+  maybeShowWelcome();
 }
 
-// ── ROUTING ──────────────────────────────────────────────────────────────────
-// Real URLs per page: '/', '/trip/<id>', '/inbox', '/profile', '/settings'.
-// route() dispatches the current location.pathname to the right view — called
-// once on boot (after trips are loaded) and again on every back/forward via
-// popstate. Each open*()/selectTrip() only pushes a new history entry when the
-// URL would actually change, so calling them from route() (URL already correct)
-// never creates a duplicate entry.
-function route() {
-  const path = location.pathname;
-  if (path === '/inbox') { openInbox(); return; }
-  if (path === '/profile') { openProfile(); return; }
-  if (path === '/settings') { openSettings(); return; }
-  const m = path.match(/^\/trip\/([^/]+)\/?$/);
+// ── URL ROUTING (deep links to /trip/<id>) ─────────────────────
+// Keeps the URL in sync with the open trip (see selectTrip/openHomeView),
+// restores it on load/refresh, and follows browser back/forward.
+async function routeFromLocation() {
+  const path = window.location.pathname;
+  const m = path.match(/^\/trip\/([^\/]+)\/?$/);
   if (m) {
-    const trip = trips.find(t => t.id === m[1]);
-    if (trip) { selectTrip(trip); return; }
-    // Unknown/stale trip id (bad link, or trip deleted) — fall back to Home.
-    history.replaceState({}, '', '/');
-    openHomeView();
-    return;
+    const tripId = decodeURIComponent(m[1]);
+    let trip = (trips || []).find(t => t.id === tripId);
+    if (!trip) {
+      try {
+        const r = await fetch(`${API}/api/trips/${tripId}`, {credentials:'include', headers:H});
+        if (r.ok) trip = await r.json();
+      } catch (e) { /* fall through to home */ }
+    }
+    if (trip) { await selectTrip(trip); return; }
   }
-  if (path === '/' ) { openHomeView(); return; }
-  // Unknown path entirely — fall back to Home rather than a blank page.
-  history.replaceState({}, '', '/');
+  // Deep-link / refresh support for the other top-level views — previously
+  // only "/" and "/trip/:id" were understood, so refreshing while on
+  // Profile, Settings or the Inbox silently dropped you back on Home.
+  if (path === '/profile')  { openProfile();  return; }
+  if (path === '/settings') { openSettings(); return; }
+  if (path === '/inbox')    { openInbox();    return; }
   openHomeView();
 }
-
-window.addEventListener('popstate', route);
+window.addEventListener('popstate', () => { routeFromLocation(); });
 
 // ── AUTH UI ───────────────────────────────────────────────────
 function showAuthScreen()  { document.getElementById('authScreen').style.display = 'flex'; }
+
+function maybeShowWelcome() {
+  if (currentUser && !currentUser.has_seen_welcome) {
+    document.getElementById('welcomeOverlay').classList.add('open');
+  }
+}
+async function closeWelcomeModal() {
+  document.getElementById('welcomeOverlay').classList.remove('open');
+  if (currentUser) currentUser.has_seen_welcome = true;
+  try {
+    await fetch(`${API}/api/auth/welcome-seen`, {method:'POST', credentials:'include'});
+  } catch(e) { /* best-effort — non-critical if this fails */ }
+}
 function hideAuthScreen()  { document.getElementById('authScreen').style.display = 'none'; }
 function showLogin()    { _authPanel('authLogin'); }
 function showRegister() { _authPanel('authRegister'); }
@@ -1292,6 +1465,8 @@ async function showResetScreen(token) {
   }
   document.getElementById('resetError').textContent = '';
   document.getElementById('resetBtn').disabled = false;
+  // Fetch which account this link belongs to: shows the user which email is being reset,
+  // and fills a hidden username field so password managers save the (email, password) pair.
   try {
     const r = await fetch(`${API}/api/auth/reset-token-info?token=${encodeURIComponent(token)}`);
     const d = await r.json();
@@ -1345,7 +1520,8 @@ async function doLogin(e) {
     await loadTrips();
     if (Array.isArray(trips) && trips.length) selectTrip(trips[0]);
     else renderEmpty();
-  } catch(e) { err.textContent = 'Connection error'; }
+    maybeShowWelcome();
+  } catch(e) { err.textContent = t('common.connection_error'); }
   finally { btn.disabled = false; btn.textContent = 'Sign in'; }
 }
 
@@ -1361,14 +1537,17 @@ async function doRegister(e) {
   try {
     const r = await fetch(`${API}/api/auth/register`, {
       method:'POST', headers:{'Content-Type':'application/json'},
-      body: JSON.stringify({email, password})
+      // LOCALE (from i18n.js) is the browser-detected language shown on the
+      // form right now — send it along so the verification email that's
+      // about to go out matches, instead of defaulting to English.
+      body: JSON.stringify({email, password, language: typeof LOCALE !== 'undefined' ? LOCALE : 'en'})
     });
     const d = await r.json();
     if (!r.ok) { err.textContent = d.detail || 'Registration failed'; return; }
     suc.textContent = '✓ Check your email to confirm your account.';
     document.getElementById('regEmail').value = '';
     document.getElementById('regPassword').value = '';
-  } catch(e) { err.textContent = 'Connection error'; }
+  } catch(e) { err.textContent = t('common.connection_error'); }
   finally { btn.disabled = false; btn.textContent = 'Create account'; }
 }
 
@@ -1379,7 +1558,7 @@ async function doForgot(e) {
   const suc = document.getElementById('forgotSuccess');
   const email = document.getElementById('forgotEmail').value.trim();
   err.textContent = ''; suc.textContent = '';
-  btn.disabled = true; btn.textContent = 'Sending…';
+  btn.disabled = true; btn.textContent = t('common.sending');
   try {
     const r = await fetch(`${API}/api/auth/forgot-password`, {
       method:'POST', headers:{'Content-Type':'application/json'},
@@ -1387,7 +1566,7 @@ async function doForgot(e) {
     });
     const d = await r.json();
     suc.textContent = d.message || 'If that email is registered, a reset link has been sent.';
-  } catch(e) { err.textContent = 'Connection error'; }
+  } catch(e) { err.textContent = t('common.connection_error'); }
   finally { btn.disabled = false; btn.textContent = 'Send reset link'; }
 }
 
@@ -1401,7 +1580,7 @@ async function doReset(e) {
   const password2 = document.getElementById('resetPassword2').value;
   err.textContent = ''; suc.textContent = '';
   if (password !== password2) { err.textContent = 'Passwords do not match'; return; }
-  btn.disabled = true; btn.textContent = 'Saving…';
+  btn.disabled = true; btn.textContent = t('common.saving');
   try {
     const r = await fetch(`${API}/api/auth/reset-password`, {
       method:'POST', headers:{'Content-Type':'application/json'},
@@ -1414,7 +1593,7 @@ async function doReset(e) {
       window.history.replaceState({}, '', '/');
       _authPanel('authLogin');
     }, 2000);
-  } catch(e) { err.textContent = 'Connection error'; }
+  } catch(e) { err.textContent = t('common.connection_error'); }
   finally { btn.disabled = false; btn.textContent = 'Set new password'; }
 }
 
@@ -1423,7 +1602,7 @@ async function doLogout() {
   if (ub) ub.style.display = 'none';
   await fetch(`${API}/api/auth/logout`, {method:'POST', credentials:'include'});
   currentUser = null;
-  trips = []; currentTrip = null;
+  trips = []; currentTrip = null; resetTripTheme();
   showAuthScreen();
   showLogin();
 }
@@ -1448,8 +1627,10 @@ async function loadUsageWidget() { /* moved to admin panel */ }
 
 // ── PROFILE PAGE ──────────────────────────────────────────────────────────────
 function openProfile() {
-  currentTrip = null;
-  if (location.pathname !== '/profile') history.pushState({}, '', '/profile');
+  if (window.location.pathname !== '/profile') {
+    window.history.pushState({}, '', '/profile');
+  }
+  currentTrip = null; resetTripTheme();
   closeSidebar();
   closeInbox();
   closeSettings();
@@ -1457,8 +1638,7 @@ function openProfile() {
   closeHomeView();
   const asb = document.getElementById('addSegBtn'); if (asb) asb.style.display = 'none';
   const etb2 = document.getElementById('editTripBtn'); if (etb2) etb2.style.display = 'none';
-  const atb = document.getElementById('tripAttachBtn'); if (atb) atb.style.display = 'none';
-  ['tripBar','nlBar','statusBar','timeline'].forEach(id => {
+  ['tripHero','tripBar','nlBar','statusBar','timeline'].forEach(id => {
     const el = document.getElementById(id); if (el) el.style.display = 'none';
   });
   let pg = document.getElementById('profilePage');
@@ -1480,79 +1660,76 @@ function renderProfilePage(container) {
   const airports = (currentUser.home_airports || '').split(',').map(s=>s.trim()).filter(Boolean);
   const [a1='', a2='', a3=''] = airports;
   container.innerHTML = `<div class="profile-page">
-    <div class="profile-title">Profile</div>
-    <div class="profile-sub">Your personal settings and home base.</div>
+    <div class="profile-title">${t('profile.title')}</div>
+    <div class="profile-sub">${t('profile.subtitle')}</div>
 
     <nav class="profile-anchor-nav">
-      <a href="#prof-personal" class="active" onclick="profAnchorClick(event,'prof-personal')">Personal info</a>
-      <a href="#prof-sources" onclick="profAnchorClick(event,'prof-sources')">Source emails</a>
+      <a href="#prof-personal" class="active" onclick="profAnchorClick(event,'prof-personal')">${t('profile.personal_info')}</a>
+      <a href="#prof-sources" onclick="profAnchorClick(event,'prof-sources')">${t('profile.source_emails')}</a>
     </nav>
 
     <div id="prof-personal">
       <div class="profile-section">
-        <div class="profile-section-title">Account</div>
-        <div class="avatar-upload-wrap" onclick="document.getElementById('avatarFileInput').click()" title="Change avatar">
+        <div class="profile-section-title">${t('profile.account')}</div>
+        <div class="avatar-upload-wrap" onclick="document.getElementById('avatarFileInput').click()" title="${t('profile.change_avatar')}">
           <div class="avatar-img" id="profAvatarCircle">
             ${currentUser.avatar_url
               ? '<img src="' + currentUser.avatar_url + (currentUser.avatar_url.endsWith('.svg') ? '' : '?v=' + Date.now()) + '" alt="avatar">'
               : ((currentUser.username||'?').slice(0,1).toUpperCase()+((currentUser.username||'').split(' ')[1]||'').slice(0,1).toUpperCase())}
           </div>
-          <div class="avatar-upload-overlay"><span>Change</span></div>
+          <div class="avatar-upload-overlay"><span>${t('profile.change')}</span></div>
         </div>
-        <div class="avatar-upload-hint">Tap to upload your own photo, or pick one below</div>
+        <div class="avatar-upload-hint">${t('profile.avatar_hint')}</div>
         <input type="file" id="avatarFileInput" accept="image/*" style="display:none" onchange="uploadAvatar(this)">
-        <div class="avatar-picker-label" style="margin-top:14px">Or choose a default</div>
+        <div class="avatar-picker-label" style="margin-top:14px">${t('profile.or_choose_default')}</div>
         <div class="avatar-picker" id="avatarPicker"></div>
         <div class="profile-field" style="margin-top:14px">
-          <label>Email</label>
+          <label>${t('auth.email')}</label>
           <input type="email" value="${currentUser.email || ''}" disabled style="opacity:.6;cursor:not-allowed">
         </div>
         <div class="profile-field">
-          <label>Username</label>
+          <label>${t('profile.username')}</label>
           <input type="text" value="${currentUser.username || ''}" disabled style="opacity:.6;cursor:not-allowed">
         </div>
       </div>
 
       <div class="profile-section">
-        <div class="profile-section-title">Home Base</div>
+        <div class="profile-section-title">${t('profile.home_base')}</div>
         <div class="profile-field">
-          <label>Home city</label>
+          <label>${t('profile.home_city')}</label>
           <input type="text" id="profHomeCity" value="${currentUser.home_city || ''}" placeholder="e.g. Zurich">
-          <div class="hint">Used to exclude your home location from ambiguous trip matching.</div>
+          <div class="hint">${t('profile.home_city_hint')}</div>
         </div>
         <div class="profile-field">
-          <label>Home airports <span style="font-weight:400;text-transform:none;letter-spacing:0">(up to 3 IATA codes)</span></label>
+          <label>${t('profile.home_airports')} <span style="font-weight:400;text-transform:none;letter-spacing:0">${t('profile.home_airports_sub')}</span></label>
           <div class="profile-airports">
             <input type="text" id="profAirport1" value="${a1}" placeholder="ZRH" maxlength="4">
             <input type="text" id="profAirport2" value="${a2}" placeholder="GVA" maxlength="4">
             <input type="text" id="profAirport3" value="${a3}" placeholder="BSL" maxlength="4">
           </div>
-          <div class="hint">Segments departing or arriving here won't trigger trip-match questions.</div>
+          <div class="hint">${t('profile.home_airports_hint')}</div>
         </div>
       </div>
 
       <div style="display:flex;align-items:center;gap:0">
-        <button class="profile-save" id="profileSaveBtn" onclick="saveProfile()">Save</button>
-        <span class="profile-saved" id="profileSavedMsg">✓ Saved</span>
+        <button class="profile-save" id="profileSaveBtn" onclick="saveProfile()">${t('common.save')}</button>
+        <span class="profile-saved" id="profileSavedMsg">${t('profile.saved')}</span>
       </div>
     </div>
 
     <div id="prof-sources" style="display:none">
       <div class="profile-section">
-        <div class="profile-section-title">Source emails</div>
+        <div class="profile-section-title">${t('profile.source_emails')}</div>
         <p style="font-size:13px;color:var(--ink3);margin:0 0 16px;line-height:1.6;">
-          Forward booking confirmations from any of these addresses to
-          <strong style="color:var(--ink2)">add@traveldex.ch</strong> and they'll
-          be routed to your account automatically. Your account's own login email
-          always works and doesn't need to be added — use this list for additional
-          addresses, like a work inbox or a shared family email.
+          ${t('profile.source_emails_hint')}
+          <strong style="color:var(--ink2)">add@traveldex.ch</strong> ${t('profile.source_emails_hint2')}
         </p>
         <div id="sourceEmailList" class="source-email-list">
-          <div style="font-size:13px;color:var(--ink4)">Loading…</div>
+          <div style="font-size:13px;color:var(--ink4)">${t('common.loading')}</div>
         </div>
         <div class="source-email-add">
           <input type="email" id="sourceEmailInput" placeholder="add@example.com">
-          <button id="sourceEmailAddBtn" onclick="addSourceEmail()">Add</button>
+          <button id="sourceEmailAddBtn" onclick="addSourceEmail()">${t('common.add')}</button>
         </div>
         <div id="sourceEmailMsg" style="font-size:12px;margin-top:8px;min-height:16px"></div>
       </div>
@@ -1561,6 +1738,55 @@ function renderProfilePage(container) {
 
   loadSourceEmails();
   renderAvatarPicker();
+}
+
+// ── Trip color-coding ────────────────────────────────────────────────────
+// Fixed hex palette (must match TRIP_COLOR_PALETTE in auth.py) used as a
+// fallback before /me has loaded currentUser.trip_color_palette.
+const TRIP_PALETTE_FALLBACK = {"1":"#2563eb","2":"#16a34a","3":"#db2777","4":"#f59e0b","5":"#7c3aed"};
+const TRIP_LABEL_FALLBACK = {"1":"Business","2":"Family","3":"Friends","4":"Solo","5":"Other"};
+function tripColorHex(slot) {
+  if (!slot) return null;
+  return (currentUser && currentUser.trip_color_palette && currentUser.trip_color_palette[slot])
+    || TRIP_PALETTE_FALLBACK[slot] || null;
+}
+function tripColorLabel(slot) {
+  if (!slot) return '';
+  return (currentUser && currentUser.trip_color_labels && currentUser.trip_color_labels[slot])
+    || TRIP_LABEL_FALLBACK[slot] || '';
+}
+function renderTripColorRows() {
+  const el = document.getElementById('tripColorRows');
+  if (!el) return;
+  const palette = (currentUser && currentUser.trip_color_palette) || TRIP_PALETTE_FALLBACK;
+  el.innerHTML = Object.keys(palette).map(slot => `
+    <div class="trip-color-row">
+      <span class="trip-color-dot" style="background:${palette[slot]}"></span>
+      <input type="text" class="form-input" id="tcLabel${slot}" value="${(tripColorLabel(slot)||'').replace(/"/g,'&quot;')}" maxlength="30">
+    </div>`).join('');
+}
+async function saveTripColorLabels() {
+  const palette = (currentUser && currentUser.trip_color_palette) || TRIP_PALETTE_FALLBACK;
+  const labels = {};
+  Object.keys(palette).forEach(slot => {
+    const inp = document.getElementById('tcLabel' + slot);
+    if (inp) labels[slot] = inp.value.trim();
+  });
+  try {
+    const r = await fetch(`${API}/api/auth/trip-colors`, {
+      method: 'PATCH', credentials: 'include', headers: H, body: JSON.stringify({labels}),
+    });
+    if (!r.ok) { toast(t('profile.save_failed')); return; }
+    const res = await r.json();
+    currentUser = {...currentUser, ...res};
+    renderTripColorRows();
+    renderSidebar();
+    if (currentTrip) applyTripHeroCover(currentTrip);
+    const msg = document.getElementById('tripColorSavedMsg');
+    if (msg) { msg.classList.add('show'); setTimeout(() => msg.classList.remove('show'), 1800); }
+  } catch (e) {
+    toast(t('profile.save_failed'));
+  }
 }
 
 function renderAvatarPicker() {
@@ -1587,34 +1813,25 @@ function profAnchorClick(e, section) {
 async function loadSourceEmails() {
   const list = document.getElementById('sourceEmailList');
   if (!list) return;
-  // Your login email always works for ingest (checked directly against the account
-  // on the backend) — it's never stored as a row in user_source_emails, so without
-  // this it looked like nothing was configured at all. Show it, always, pinned first.
-  const primaryRow = currentUser && currentUser.email ? `
-      <div class="source-email-row" data-primary="1">
-        <span class="source-email-addr">${currentUser.email}</span>
-        <span class="source-email-badge confirmed">Primary</span>
-        <span style="font-size:12px;color:var(--ink4);margin-left:4px">Always allowed — no action needed</span>
-      </div>` : '';
   try {
     const r = await fetch(`${API}/api/source-emails`, {credentials:'include', headers:H});
     if (!r.ok) throw new Error(await r.text());
     const emails = await r.json();
     if (!emails.length) {
-      list.innerHTML = primaryRow + '<div style="font-size:13px;color:var(--ink4);margin-top:8px">No additional source emails added yet.</div>';
+      list.innerHTML = `<div style="font-size:13px;color:var(--ink4)">${t('profile.no_source_emails')}</div>`;
       return;
     }
-    list.innerHTML = primaryRow + emails.map(se => `
+    list.innerHTML = emails.map(se => `
       <div class="source-email-row" data-id="${se.id}">
         <span class="source-email-addr">${se.email}</span>
         <span class="source-email-badge ${se.status === 'confirmed' ? 'confirmed' : 'pending'}">
-          ${se.status === 'confirmed' ? 'Confirmed' : 'To confirm'}
+          ${se.status === 'confirmed' ? t('profile.confirmed') : t('profile.to_confirm')}
         </span>
-        ${se.status === 'pending' ? `<button class="source-email-btn" onclick="resendSourceEmail('${se.id}',this)">Resend</button>` : ''}
-        <button class="source-email-btn remove" onclick="removeSourceEmail('${se.id}',this)">Remove</button>
+        ${se.status === 'pending' ? `<button class="source-email-btn" onclick="resendSourceEmail('${se.id}',this)">${t('profile.resend')}</button>` : ''}
+        <button class="source-email-btn remove" onclick="removeSourceEmail('${se.id}',this)">${t('profile.remove')}</button>
       </div>`).join('');
   } catch(e) {
-    if (list) list.innerHTML = primaryRow + '<div style="font-size:13px;color:var(--ink4);margin-top:8px">Could not load additional source emails.</div>';
+    if (list) list.innerHTML = `<div style="font-size:13px;color:var(--ink4)">${t('profile.load_error')}</div>`;
   }
 }
 
@@ -1624,7 +1841,7 @@ async function addSourceEmail() {
   const msg   = document.getElementById('sourceEmailMsg');
   const email = (input ? input.value : '').trim();
   if (!email) return;
-  btn.disabled = true; btn.textContent = 'Adding…';
+  btn.disabled = true; btn.textContent = t('common.adding');
   if (msg) { msg.style.color = 'var(--ink3)'; msg.textContent = ''; }
   try {
     const r = await fetch(`${API}/api/source-emails`, {
@@ -1645,7 +1862,7 @@ async function addSourceEmail() {
   } catch(e) {
     if (msg) { msg.style.color = '#c0522a'; msg.textContent = e.message || 'Could not add email'; }
   } finally {
-    btn.disabled = false; btn.textContent = 'Add';
+    btn.disabled = false; btn.textContent = t('common.add');
   }
 }
 
@@ -1674,11 +1891,11 @@ function openFeedback() {
   // Reset
   document.getElementById('fbTitle').value = '';
   document.getElementById('fbDesc').value = '';
-  document.getElementById('fbSsName').textContent = 'No file chosen';
+  document.getElementById('fbSsName').textContent = t('feedback.no_file_chosen');
   document.getElementById('fbScreenshot').value = '';
   document.getElementById('fbError').textContent = '';
   document.getElementById('fbSubmitBtn').disabled = false;
-  document.getElementById('fbSubmitBtn').textContent = 'Send';
+  document.getElementById('fbSubmitBtn').textContent = t('common.send');
   document.getElementById('fbTypeBug').classList.add('active');
   document.getElementById('fbTypeFeature').classList.remove('active');
   form.classList.remove('hidden');
@@ -1707,9 +1924,9 @@ async function submitFeedback() {
   const desc  = document.getElementById('fbDesc').value.trim();
   const err   = document.getElementById('fbError');
   const btn   = document.getElementById('fbSubmitBtn');
-  if (!title) { err.textContent = 'Please enter a title.'; return; }
+  if (!title) { err.textContent = t('feedback.enter_title'); return; }
   err.textContent = '';
-  btn.disabled = true; btn.textContent = 'Sending…';
+  btn.disabled = true; btn.textContent = t('common.sending');
 
   // Auto-capture context
   const context = window.location.href + (currentTrip ? ' | trip:' + (currentTrip.name || currentTrip.id) : '');
@@ -1735,7 +1952,7 @@ async function submitFeedback() {
     setTimeout(closeFeedback, 3500);
   } catch(e) {
     err.textContent = e.message || 'Could not send feedback';
-    btn.disabled = false; btn.textContent = 'Send';
+    btn.disabled = false; btn.textContent = t('common.send');
   }
 }
 
@@ -1955,7 +2172,7 @@ async function uploadAvatar(input) {
 }
 
 async function resendSourceEmail(id, btnEl) {
-  btnEl.disabled = true; btnEl.textContent = 'Sending…';
+  btnEl.disabled = true; btnEl.textContent = t('common.sending');
   try {
     const r = await fetch(`${API}/api/source-emails/${id}/resend`, {method:'POST', credentials:'include', headers:H});
     const data = await r.json();
@@ -1970,7 +2187,7 @@ async function resendSourceEmail(id, btnEl) {
 
 async function saveProfile() {
   const btn = document.getElementById('profileSaveBtn');
-  btn.disabled = true; btn.textContent = 'Saving…';
+  btn.disabled = true; btn.textContent = t('common.saving');
   const city = document.getElementById('profHomeCity').value.trim();
   const airports = [
     document.getElementById('profAirport1').value.trim().toUpperCase(),
@@ -1993,7 +2210,7 @@ async function saveProfile() {
     console.error('[ERR15] saveProfile:', e);
     showToast('Could not save profile');
   } finally {
-    btn.disabled = false; btn.textContent = 'Save';
+    btn.disabled = false; btn.textContent = t('common.save');
   }
 }
 
@@ -2021,7 +2238,8 @@ function openSegDetails(id) {
     add('Flight', seg.carrier);
     add('Status', m.flight_status || null);
     add('Aircraft', m.aircraft || null);
-    add('Airline', m.airline || null);
+    add('Tail number', m.aircraft_reg || null);
+    add('Airline', (m.airline_info && m.airline_info.name) || m.airline || null);
     add('Distance', m.distance_km ? `${m.distance_km} km` : null);
     add('Departs', seg.departs_at ? seg.departs_at.slice(0,16).replace('T',' ') : null);
     add('Arrives', seg.arrives_at ? seg.arrives_at.slice(0,16).replace('T',' ') : null);
@@ -2038,7 +2256,40 @@ function openSegDetails(id) {
     add('Dep gate', _gateReady ? (m.gate || (m.enrich_status === 'ok' ? 'TBA' : null)) : '—');
     add('Arr terminal', m.terminal_arrival || null);
     add('Arr gate', _gateReady ? (m.gate_arrival || '—') : '—');
-    add('Boarding', m.boarding_time);
+    // ── Airline goodies: website / phone / check-in / boarding ──────────
+    const ai = m.airline_info || {};
+    const fmtGoodieTime = (iso) => {
+      try {
+        const d = new Date(iso);
+        if (isNaN(d)) return null;
+        return d.toLocaleDateString(dateLocaleTag(), {day:'numeric', month:'short', hour:'2-digit', minute:'2-digit'});
+      } catch(e) { return null; }
+    };
+    if (ai.website) {
+      add('Airline website', `<a href="${ai.website}" target="_blank" rel="noopener" style="color:var(--blue)">${ai.website.replace(/^https?:\/\//,'').replace(/\/$/,'')}</a>`);
+    }
+    if (ai.phone) {
+      add('Airline phone', `<a href="tel:${ai.phone.replace(/\s+/g,'')}" style="color:var(--blue)">${ai.phone}</a>`);
+    }
+    const checkinHref = ai.checkin_url || ai.website;
+    if (checkinHref) {
+      const now = new Date();
+      const opensAt = m.check_in_opens_at ? new Date(m.check_in_opens_at) : null;
+      const closesAt = m.check_in_closes_at ? new Date(m.check_in_closes_at) : (m.boarding_starts_at ? new Date(m.boarding_starts_at) : null);
+      let hint = '';
+      if (opensAt && now < opensAt) hint = `Opens ${fmtGoodieTime(m.check_in_opens_at)}`;
+      else if (closesAt && now > closesAt) hint = 'Likely closed';
+      else if (opensAt) hint = 'Open now';
+      add('Check-in', `<a class="btn btn-accent btn-sm" href="${checkinHref}" target="_blank" rel="noopener" onclick="event.stopPropagation()" style="text-decoration:none">🎫 Check in</a>`
+        + (hint ? `<div style="margin-top:4px;font-size:12px;color:var(--text-muted)">${hint}</div>` : ''));
+    } else if (m.check_in_opens_at) {
+      add('Check-in opens', fmtGoodieTime(m.check_in_opens_at));
+    }
+    if (m.boarding_starts_at) {
+      add('Boarding', fmtGoodieTime(m.boarding_starts_at) + (m.gate_closes_at ? ` · gate closes ${fmtGoodieTime(m.gate_closes_at)}` : '') + ' (estimated, not live)');
+    } else {
+      add('Boarding', m.boarding_time);
+    }
     add('Seat', m.seat);
     add('Cabin', m.cabin_class);
     add('Baggage', m.baggage_allowance);
@@ -2050,7 +2301,7 @@ function openSegDetails(id) {
     if (m.last_updated) {
       try {
         const lu = new Date(m.last_updated.replace(' ','T').replace(/Z$/,'+00:00'));
-        if (!isNaN(lu)) add('Data as of', lu.toLocaleDateString('en-GB',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}));
+        if (!isNaN(lu)) add('Data as of', lu.toLocaleDateString(dateLocaleTag(),{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}));
       } catch(e) {}
     }
   } else if (type === 'train') {
@@ -2166,17 +2417,13 @@ function renderInboxBadge() {
 }
 
 function openInbox() {
-  currentTrip = null;
-  if (location.pathname !== '/inbox') history.pushState({}, '', '/inbox');
+  if (window.location.pathname !== '/inbox') {
+    window.history.pushState({}, '', '/inbox');
+  }
+  currentTrip = null; resetTripTheme();
   closeSidebar();
   closeProfile();
-  closeSettings();
-  closeFolderView();
-  closeHomeView();
-  const asb = document.getElementById('addSegBtn'); if (asb) asb.style.display = 'none';
-  const etb4 = document.getElementById('editTripBtn'); if (etb4) etb4.style.display = 'none';
-  const atb = document.getElementById('tripAttachBtn'); if (atb) atb.style.display = 'none';
-  ['tripBar','nlBar','statusBar','timeline'].forEach(id => {
+  ['tripHero','tripBar','nlBar','statusBar','timeline'].forEach(id => {
     const el = document.getElementById(id); if (el) el.style.display = 'none';
   });
   let inbox = document.getElementById('inboxView');
@@ -2197,7 +2444,7 @@ function _showMainContent() {
   closeFolderView();
   closeSettings();
   closeHomeView();
-  ['tripBar','nlBar','statusBar','timeline'].forEach(id => {
+  ['tripHero','tripBar','nlBar','statusBar','timeline'].forEach(id => {
     const el = document.getElementById(id); if (el) el.style.display = '';
   });
 }
@@ -2207,8 +2454,8 @@ const SEG_ICONS_ORPHAN = {flight:'✈️',train:'🚆',hotel:'🏨',car:'🚗',t
 function renderInboxView(container) {
   if (orphans.length === 0) {
     container.innerHTML = `<div class="orphan-tray">
-      <div class="orphan-tray-title">Inbox</div>
-      <div class="orphan-tray-sub">No unassigned segments — you're all caught up.</div>
+      <div class="orphan-tray-title">${t('inbox.title_plain')}</div>
+      <div class="orphan-tray-sub">${t('inbox.all_caught_up')}</div>
     </div>`;
     return;
   }
@@ -2222,13 +2469,13 @@ function renderInboxView(container) {
   }
 
   let html = `<div class="orphan-tray">
-    <div class="orphan-tray-title">📬 Inbox</div>
-    <div class="orphan-tray-sub">${orphans.length} unassigned segment${orphans.length===1?'':'s'} — tap a group to assign.</div>`;
+    <div class="orphan-tray-title">${t('nav.inbox')}</div>
+    <div class="orphan-tray-sub">${tc('inbox.unassigned_count', orphans.length)}</div>`;
 
   for (const [key, group] of Object.entries(groups)) {
     const groupId = key.replace(/[^a-z0-9]/gi,'_');
     html += `<div class="orphan-group" id="ogrp_${groupId}">
-      <div class="orphan-group-hdr">From: ${group.subject || '(no subject)'}</div>`;
+      <div class="orphan-group-hdr">${t('inbox.from_prefix')} ${group.subject || t('inbox.no_subject')}</div>`;
     for (const seg of group.segs) {
       const icon = SEG_ICONS_ORPHAN[seg.type] || '📌';
       const route = seg.origin && seg.destination ? `${seg.origin} → ${seg.destination}` : (seg.destination || seg.origin || '');
@@ -2249,12 +2496,12 @@ function renderInboxView(container) {
     const segIds = JSON.stringify(group.segs.map(s => s.id));
     html += `<div class="orphan-actions">
       <select class="orphan-select" id="osel_${groupId}">
-        <option value="">— Add to existing trip…</option>
+        <option value="">${t('inbox.add_to_existing')}</option>
         ${tripOpts}
-        <option value="__new__">✦ Create new trip</option>
+        <option value="__new__">${t('inbox.create_new_trip')}</option>
       </select>
-      <button class="orphan-btn primary" onclick="assignOrphans('${groupId}', ${encodeURIComponent(JSON.stringify(group.segs.map(s=>s.id)))})">Assign</button>
-      <button class="orphan-btn secondary" onclick="discardOrphans(${encodeURIComponent(JSON.stringify(group.segs.map(s=>s.id)))}, '${groupId}')">Discard</button>
+      <button class="orphan-btn primary" onclick="assignOrphans('${groupId}', ${encodeURIComponent(JSON.stringify(group.segs.map(s=>s.id)))})">${t('inbox.assign_btn')}</button>
+      <button class="orphan-btn secondary" onclick="discardOrphans(${encodeURIComponent(JSON.stringify(group.segs.map(s=>s.id)))}, '${groupId}')">${t('inbox.discard_btn')}</button>
     </div></div>`;
   }
   html += '</div>';
@@ -2267,14 +2514,14 @@ async function assignOrphans(groupId, encodedIds) {
   if (!sel || !sel.value) { showToast('Select a trip first'); return; }
   const tripId = sel.value;
   const btn = sel.parentElement.querySelector('.orphan-btn.primary');
-  btn.disabled = true; btn.textContent = 'Assigning…';
+  btn.disabled = true; btn.textContent = t('inbox.assigning');
 
   try {
     if (tripId === '__new__') {
       // Create trip from first segment's data then assign
       const firstSeg = orphans.find(s => segIds.includes(s.id));
       const dest = firstSeg?.destination || 'Trip';
-      const month = firstSeg?.departs_at ? new Date(firstSeg.departs_at).toLocaleDateString('en',{month:'short',year:'numeric'}) : '';
+      const month = firstSeg?.departs_at ? new Date(firstSeg.departs_at).toLocaleDateString(dateLocaleTag(),{month:'short',year:'numeric'}) : '';
       const newTripName = month ? `${dest} · ${month}` : dest;
       const tr = await fetch(`${API}/api/trips/`, {
         method:'POST', credentials:'include', headers:{...H,'Content-Type':'application/json'},
@@ -2349,8 +2596,10 @@ function setTheme(t) {
 applyTheme(getTheme());
 
 function openSettings() {
-  currentTrip = null;
-  if (location.pathname !== '/settings') history.pushState({}, '', '/settings');
+  if (window.location.pathname !== '/settings') {
+    window.history.pushState({}, '', '/settings');
+  }
+  currentTrip = null; resetTripTheme();
   closeSidebar();
   closeInbox();
   closeProfile();
@@ -2358,8 +2607,7 @@ function openSettings() {
   closeHomeView();
   const asb = document.getElementById('addSegBtn'); if (asb) asb.style.display = 'none';
   const etb3 = document.getElementById('editTripBtn'); if (etb3) etb3.style.display = 'none';
-  const atb = document.getElementById('tripAttachBtn'); if (atb) atb.style.display = 'none';
-  ['tripBar','nlBar','statusBar','timeline'].forEach(id => {
+  ['tripHero','tripBar','nlBar','statusBar','timeline'].forEach(id => {
     const el = document.getElementById(id); if (el) el.style.display = 'none';
   });
   // pdfDropZone removed
@@ -2380,47 +2628,187 @@ function closeSettings() {
 
 function renderSettingsPage(container) {
   container.innerHTML = `<div class="profile-page">
-    <div class="profile-title">Settings</div>
-    <div class="profile-sub">Appearance and system preferences.</div>
+    <div class="profile-title">${t('settings.title')}</div>
+    <div class="profile-sub">${t('settings.subtitle')}</div>
 
     <div class="profile-section">
-      <div class="profile-section-title">Appearance</div>
+      <div class="profile-section-title">${t('settings.appearance')}</div>
       <div class="profile-field">
-        <label>Theme</label>
+        <label>${t('settings.theme')}</label>
         <div class="theme-picker" id="themePicker">
-          <div class="theme-opt \${getTheme()==='light'?'sel':''}" onclick="setTheme('light')">
-            <span class="theme-opt-icon">☀️</span><span>Light</span>
+          <div class="theme-opt ${getTheme()==='light'?'sel':''}" onclick="setTheme('light')">
+            <span class="theme-opt-icon">☀️</span><span>${t('settings.theme_light')}</span>
           </div>
-          <div class="theme-opt \${getTheme()==='dark'?'sel':''}" onclick="setTheme('dark')">
-            <span class="theme-opt-icon">🌙</span><span>Dark</span>
+          <div class="theme-opt ${getTheme()==='dark'?'sel':''}" onclick="setTheme('dark')">
+            <span class="theme-opt-icon">🌙</span><span>${t('settings.theme_dark')}</span>
           </div>
-          <div class="theme-opt \${getTheme()==='system'?'sel':''}" onclick="setTheme('system')">
-            <span class="theme-opt-icon">💻</span><span>System</span>
+          <div class="theme-opt ${getTheme()==='system'?'sel':''}" onclick="setTheme('system')">
+            <span class="theme-opt-icon">💻</span><span>${t('settings.theme_system')}</span>
           </div>
         </div>
       </div>
     </div>
+
+    <div class="profile-section">
+      <div class="profile-section-title">${t('settings.language')}</div>
+      <div class="profile-field">
+        <label>${t('settings.language')}</label>
+        <div class="theme-picker" id="langPicker">
+          <div class="theme-opt ${LOCALE==='en'?'sel':''}" onclick="chooseLanguage('en')">
+            <span class="theme-opt-icon">🇬🇧</span><span>English</span>
+          </div>
+          <div class="theme-opt ${LOCALE==='de'?'sel':''}" onclick="chooseLanguage('de')">
+            <span class="theme-opt-icon">🇩🇪</span><span>Deutsch</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="profile-section">
+      <div class="profile-section-title">${t('settings.wish_language')}</div>
+      <p style="font-size:13px;color:var(--ink3);margin:0 0 14px;line-height:1.6;">${t('settings.wish_language_hint')}</p>
+      <div class="profile-field">
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+          <select class="form-input" id="langWishSelect" style="max-width:260px"></select>
+          <button class="btn btn-primary btn-sm" onclick="wishLanguage()" data-i18n="settings.wish_btn">Wish it</button>
+        </div>
+        <div id="langWishChips" class="lang-wish-chips"></div>
+      </div>
+    </div>
+
+    <div class="profile-section">
+      <div class="profile-section-title">${t('profile.trip_colors')}</div>
+      <p style="font-size:13px;color:var(--ink3);margin:0 0 16px;line-height:1.6;">${t('profile.trip_colors_hint')}</p>
+      <div id="tripColorRows" class="trip-color-rows"></div>
+      <div style="display:flex;align-items:center;gap:0;margin-top:14px">
+        <button class="profile-save" id="tripColorSaveBtn" onclick="saveTripColorLabels()">${t('common.save')}</button>
+        <span class="profile-saved" id="tripColorSavedMsg">${t('profile.saved')}</span>
+      </div>
+    </div>
   </div>`;
+  renderTripColorRows();
+  loadLanguageWishes();
+}
+
+// ── Language wishes ──────────────────────────────────────────────────────
+// Curated list of languages Traveldex doesn't support yet (en/de are the
+// only live UI languages) that a user can ask for. Keep codes lowercase
+// ISO 639-1; the backend only uses the code for de-duplication per user.
+const LANGUAGE_CATALOG = [
+  {code:'fr', name:'Français',   flag:'🇫🇷'},
+  {code:'it', name:'Italiano',   flag:'🇮🇹'},
+  {code:'es', name:'Español',    flag:'🇪🇸'},
+  {code:'pt', name:'Português',  flag:'🇵🇹'},
+  {code:'nl', name:'Nederlands', flag:'🇳🇱'},
+  {code:'pl', name:'Polski',     flag:'🇵🇱'},
+  {code:'tr', name:'Türkçe',     flag:'🇹🇷'},
+  {code:'ru', name:'Русский',    flag:'🇷🇺'},
+  {code:'uk', name:'Українська', flag:'🇺🇦'},
+  {code:'ar', name:'العربية',    flag:'🇸🇦'},
+  {code:'hi', name:'हिन्दी',      flag:'🇮🇳'},
+  {code:'zh', name:'中文',        flag:'🇨🇳'},
+  {code:'ja', name:'日本語',      flag:'🇯🇵'},
+  {code:'ko', name:'한국어',      flag:'🇰🇷'},
+  {code:'sv', name:'Svenska',    flag:'🇸🇪'},
+  {code:'da', name:'Dansk',      flag:'🇩🇰'},
+  {code:'no', name:'Norsk',      flag:'🇳🇴'},
+  {code:'fi', name:'Suomi',      flag:'🇫🇮'},
+  {code:'cs', name:'Čeština',    flag:'🇨🇿'},
+  {code:'el', name:'Ελληνικά',   flag:'🇬🇷'},
+  {code:'ro', name:'Română',     flag:'🇷🇴'},
+  {code:'hu', name:'Magyar',     flag:'🇭🇺'},
+];
+let _myLanguageWishes = [];
+
+async function loadLanguageWishes() {
+  try {
+    const r = await fetch(`${API}/api/language-wishes`, {credentials:'include', headers:H});
+    _myLanguageWishes = r.ok ? await r.json() : [];
+  } catch (e) {
+    _myLanguageWishes = [];
+  }
+  renderLangWishSelect();
+  renderLangWishChips();
+}
+function renderLangWishSelect() {
+  const sel = document.getElementById('langWishSelect');
+  if (!sel) return;
+  const wishedCodes = new Set(_myLanguageWishes.map(w => w.language_code));
+  const options = LANGUAGE_CATALOG.filter(l => !wishedCodes.has(l.code));
+  sel.innerHTML = options.map(l => `<option value="${l.code}" data-name="${l.name}">${l.flag} ${l.name}</option>`).join('')
+    || `<option value="">${t('settings.wish_all_wished')}</option>`;
+  sel.disabled = options.length === 0;
+}
+function renderLangWishChips() {
+  const el = document.getElementById('langWishChips');
+  if (!el) return;
+  if (!_myLanguageWishes.length) { el.innerHTML = ''; return; }
+  el.innerHTML = _myLanguageWishes.map(w => {
+    const meta = LANGUAGE_CATALOG.find(l => l.code === w.language_code);
+    return `<span class="lang-wish-chip">${meta ? meta.flag + ' ' : ''}${w.language_name}
+      <button type="button" onclick="removeLangWish('${w.language_code}')" aria-label="${t('common.remove')}">×</button></span>`;
+  }).join('');
+}
+async function wishLanguage() {
+  const sel = document.getElementById('langWishSelect');
+  if (!sel || !sel.value) return;
+  const opt = sel.options[sel.selectedIndex];
+  try {
+    const r = await fetch(`${API}/api/language-wishes`, {
+      method: 'POST', credentials: 'include', headers: H,
+      body: JSON.stringify({language_code: sel.value, language_name: opt.dataset.name}),
+    });
+    if (!r.ok) { toast(t('settings.wish_failed')); return; }
+    await loadLanguageWishes();
+    toast(t('settings.wish_saved'));
+  } catch (e) {
+    toast(t('settings.wish_failed'));
+  }
+}
+async function removeLangWish(code) {
+  try {
+    await fetch(`${API}/api/language-wishes/${encodeURIComponent(code)}`, {
+      method: 'DELETE', credentials: 'include', headers: H,
+    });
+  } catch (e) {}
+  await loadLanguageWishes();
+}
+
+async function chooseLanguage(lang) {
+  await setLocale(lang);
+  const pg = document.getElementById('settingsPage');
+  if (pg) renderSettingsPage(pg);
+  try {
+    const r = await fetch(`${API}/api/auth/profile`, {
+      method: 'PATCH', credentials: 'include',
+      headers: {...H, 'Content-Type': 'application/json'},
+      body: JSON.stringify({language: lang})
+    });
+    if (r.ok) { const updated = await r.json(); currentUser = {...currentUser, ...updated}; }
+  } catch (e) { console.error('[ERR-lang] chooseLanguage:', e); }
 }
 
 // ── HOME SCREEN ──────────────────────────────────────────────
 function openHomeView() {
-  currentTrip = null;
-  if (location.pathname !== '/') history.pushState({}, '', '/');
+  if (window.location.pathname !== '/') {
+    window.history.pushState({}, '', '/');
+  }
+  currentTrip = null; resetTripTheme();
   const etb = document.getElementById('editTripBtn'); if (etb) etb.style.display = 'none';
   const asb = document.getElementById('addSegBtn'); if (asb) asb.style.display = 'none';
-  const atb = document.getElementById('tripAttachBtn'); if (atb) atb.style.display = 'none';
   closeSidebar();
   closeInbox();
   closeProfile();
   closeSettings();
   closeFolderView();
-  ['tripBar','nlBar','statusBar','timeline'].forEach(id => {
+  ['tripHero','tripBar','nlBar','statusBar','timeline'].forEach(id => {
     const el = document.getElementById(id); if (el) el.style.display = 'none';
   });
   // pdfDropZone removed
   const cb = document.getElementById('calBtn');
   if (cb) cb.style.display = 'none';
+  const avHome = document.getElementById('hdrAvatar');
+  if (avHome && currentUser) avHome.style.display = 'flex';
   let pg = document.getElementById('homeView');
   if (!pg) {
     pg = document.createElement('div');
@@ -2448,91 +2836,86 @@ function renderHome(container) {
   const visible = upcoming.slice(0, UPCOMING_LIMIT);
   const overflow = upcoming.slice(UPCOMING_LIMIT);
 
-  const tripRow = (t) => {
-    const segs = t.segments ? t.segments.length : 0;
-    const dates = (t.start_date||t.end_date) ? `${fmtShort(t.start_date)||'?'} – ${fmtShort(t.end_date)||'?'}` : 'No dates';
-    return `<div class="home-trip-row" onclick="sidebarSelect('${t.id}')">
-      <div><div class="home-trip-name">${t.name}</div><div class="home-trip-date">${dates}</div></div>
-      ${segs ? `<span class="home-trip-segs">${segs} seg${segs===1?'':'s'}</span>` : ''}
+  const tripRow = (tr) => {
+    const segs = tr.segments ? tr.segments.length : 0;
+    const dates = (tr.start_date||tr.end_date) ? `${fmtShort(tr.start_date)||'?'} – ${fmtShort(tr.end_date)||'?'}` : t('home.no_dates');
+    return `<div class="home-trip-row" onclick="sidebarSelect('${tr.id}')">
+      <div><div class="home-trip-name">${tr.name}</div><div class="home-trip-date">${dates}</div></div>
+      ${segs ? `<span class="home-trip-segs">${tc('home.seg_count', segs)}</span>` : ''}
     </div>`;
   };
 
   let tripsHtml = '';
   if (!trips.length) {
-    tripsHtml = `<div style="padding:16px 0;font-size:13px;color:var(--ink3)">No trips yet — create one below.</div>`;
+    tripsHtml = `<div style="padding:16px 0;font-size:13px;color:var(--ink3)">${t('home.no_trips_create')}</div>`;
   } else {
     if (visible.length) tripsHtml += visible.map(tripRow).join('');
     if (overflow.length) {
       tripsHtml += `<div class="home-folder-row" onclick="openFolder('future')">
-        <span>▸</span><span>More upcoming trips</span>
+        <span>▸</span><span>${t('home.more_upcoming')}</span>
         <span class="home-folder-count">${overflow.length}</span>
       </div>`;
     }
     if (past.length) {
       tripsHtml += `<div class="home-folder-row" onclick="openFolder('past')">
-        <span>▸</span><span>Past trips</span>
+        <span>▸</span><span>${t('home.past_trips')}</span>
         <span class="home-folder-count">${past.length}</span>
       </div>`;
     }
   }
 
   pg.innerHTML = `<div class="home-page">
-    <div class="home-title">Good ${greeting()}, ${(currentUser&&currentUser.username)||'traveller'}</div>
+    <div class="home-title">${t('home.title', {greeting: greeting(), name: (currentUser&&currentUser.username)||t('home.traveller_fallback')})}</div>
     <div class="home-sub">${homeSubtitle(upcoming, past)}</div>
 
-    <div class="home-section-title">Quick actions</div>
+    <div class="home-section-title">${t('home.quick_actions')}</div>
     <div class="home-actions">
       <div class="home-action" onclick="openPlanner()">
         <span class="home-action-icon">✦</span>
-        <span class="home-action-label">Plan with AI</span>
-        <span class="home-action-sub">Describe a trip and let the assistant build it</span>
+        <span class="home-action-label">${t('home.plan_ai_title')}</span>
+        <span class="home-action-sub">${t('home.plan_ai_sub')}</span>
       </div>
       <div class="home-action" onclick="triggerPdfUpload()">
         <span class="home-action-icon">📄</span>
-        <span class="home-action-label">Upload PDF</span>
-        <span class="home-action-sub">Import a booking confirmation or boarding pass</span>
-      </div>
-      <div class="home-action" onclick="triggerImageUpload()">
-        <span class="home-action-icon">📷</span>
-        <span class="home-action-label">Upload photo</span>
-        <span class="home-action-sub">A screenshot or photo of a confirmation, ticket, or pass</span>
+        <span class="home-action-label">${t('home.upload_pdf_title')}</span>
+        <span class="home-action-sub">${t('home.upload_pdf_sub')}</span>
       </div>
       <div class="home-action" onclick="openNewTrip()">
         <span class="home-action-icon">＋</span>
-        <span class="home-action-label">New trip</span>
-        <span class="home-action-sub">Create a trip manually and add segments</span>
+        <span class="home-action-label">${t('home.new_trip_title')}</span>
+        <span class="home-action-sub">${t('home.new_trip_sub')}</span>
       </div>
     </div>
     <div class="home-email-tip">
       <span>📬</span>
-      <span>Forward booking emails to</span>
+      <span>${t('home.forward_tip')}</span>
       <span class="home-email-addr" title="Click to copy" onclick="copyEmailAddr(this)">add@traveldex.ch</span>
-      <span style="margin-left:auto;font-size:11px;color:var(--ink4)">and they'll appear in Inbox</span>
+      <span style="margin-left:auto;font-size:11px;color:var(--ink4)">${t('home.forward_tip_sub')}</span>
     </div>
 
-    ${trips.length ? `<div class="home-section-title" style="margin-top:28px">Trips</div>
+    ${trips.length ? `<div class="home-section-title" style="margin-top:28px">${t('home.trips_section')}</div>
     <div class="home-trips">${tripsHtml}</div>` : tripsHtml}
   </div>`;
 }
 
 function greeting() {
   const h = new Date().getHours();
-  if (h < 12) return 'morning'; if (h < 18) return 'afternoon'; return 'evening';
+  if (h < 12) return t('home.greeting_morning'); if (h < 18) return t('home.greeting_afternoon'); return t('home.greeting_evening');
 }
 function homeSubtitle(upcoming, past) {
-  if (!upcoming.length && !past.length) return 'No trips yet. Start planning below.';
+  if (!upcoming.length && !past.length) return t('home.no_trips');
   if (upcoming.length) {
     const next = upcoming[0];
     const diff = next.start_date ? Math.ceil((new Date(next.start_date)-new Date())/86400000) : null;
-    const when = diff === null ? '' : diff <= 0 ? ' — underway' : diff === 1 ? ' — tomorrow' : ` — in ${diff} days`;
-    return `Next trip: <strong>${next.name}</strong>${when}`;
+    const when = diff === null ? '' : diff <= 0 ? t('home.when_underway') : diff === 1 ? t('home.when_tomorrow') : tc('home.when_days', diff);
+    return t('home.next_trip', {name: `<strong>${next.name}</strong>`, when});
   }
-  return `${past.length} past trip${past.length===1?'':'s'}`;
+  return tc('home.past_trips_count', past.length);
 }
 function copyEmailAddr(el) {
   navigator.clipboard.writeText('add@traveldex.ch').then(() => {
     const orig = el.textContent;
-    el.textContent = 'Copied!';
+    el.textContent = t('home.copied');
     setTimeout(() => el.textContent = orig, 1500);
   });
 }
@@ -2552,39 +2935,41 @@ function renderSidebar() {
 
   let html = '';
   if (visible.length) {
-    html += '<div class="sidebar-section">Upcoming</div>';
+    html += `<div class="sidebar-section">${t('sidebar.upcoming')}</div>`;
     html += visible.map(t => sidebarItem(t)).join('');
   }
   if (overflow.length) {
     const folderActive = currentFolder === 'future' ? 'active' : '';
     html += `<div class="sidebar-folder ${folderActive}" onclick="openFolder('future')">
       <span class="sidebar-folder-arrow">▸</span>
-      <span>More trips</span>
+      <span>${t('sidebar.more_trips')}</span>
       <span class="sidebar-folder-count">${overflow.length}</span>
     </div>`;
   }
   if (past.length) {
     const folderActive = currentFolder === 'past' ? 'active' : '';
-    html += '<div class="sidebar-section" style="margin-top:8px">Past</div>';
+    html += `<div class="sidebar-section" style="margin-top:8px">${t('sidebar.past_section')}</div>`;
     html += `<div class="sidebar-folder ${folderActive}" onclick="openFolder('past')">
       <span class="sidebar-folder-arrow">▸</span>
-      <span>Past trips</span>
+      <span>${t('sidebar.past_trips')}</span>
       <span class="sidebar-folder-count">${past.length}</span>
     </div>`;
   }
-  if (!html) html = '<div style="padding:12px 14px;font-size:12px;color:var(--ink3)">No trips yet</div>';
+  if (!html) html = `<div style="padding:12px 14px;font-size:12px;color:var(--ink3)">${t('sidebar.no_trips')}</div>`;
   document.getElementById('sidebarContent').innerHTML = html;
 }
 
-function sidebarItem(t) {
-  const active = currentTrip && t.id === currentTrip.id ? 'active' : '';
-  const segCount = t.segments ? t.segments.length : '';
-  const dates = (t.start_date || t.end_date)
-    ? `${fmtShort(t.start_date)||'?'} – ${fmtShort(t.end_date)||'?'}` : 'No dates';
-  return `<div class="sidebar-item ${active}" onclick="sidebarSelect('${t.id}')">
-    <div class="sidebar-item-name">${t.name}</div>
+function sidebarItem(tr) {
+  const active = currentTrip && tr.id === currentTrip.id ? 'active' : '';
+  const segCount = tr.segments ? tr.segments.length : '';
+  const dates = (tr.start_date || tr.end_date)
+    ? `${fmtShort(tr.start_date)||'?'} – ${fmtShort(tr.end_date)||'?'}` : t('sidebar.no_dates');
+  const dotHex = tripColorHex(tr.color_slot);
+  const dot = dotHex ? `<span class="sidebar-item-dot" style="background:${dotHex}" title="${(tripColorLabel(tr.color_slot)||'').replace(/"/g,'&quot;')}"></span>` : '';
+  return `<div class="sidebar-item ${active}" onclick="sidebarSelect('${tr.id}')">
+    <div class="sidebar-item-name">${dot}${tr.name}</div>
     <div class="sidebar-item-date">${dates}</div>
-    ${segCount ? `<div class="sidebar-item-seg">${segCount} segment${segCount===1?'':'s'}</div>` : ''}
+    ${segCount ? `<div class="sidebar-item-seg">${segCount} ${tc('shared.segment', segCount)}</div>` : ''}
   </div>`;
 }
 
@@ -2599,11 +2984,11 @@ let currentFolder = null; // 'past' | 'future' | null
 function openFolder(which) {
   if (currentFolder === which) { closeFolderView(); renderSidebar(); return; }
   currentFolder = which;
-  currentTrip = null;
+  currentTrip = null; resetTripTheme();
   closeSidebar();
   closeInbox();
   closeProfile();
-  ['tripBar','nlBar','statusBar','timeline'].forEach(id => {
+  ['tripHero','tripBar','nlBar','statusBar','timeline'].forEach(id => {
     const el = document.getElementById(id); if (el) el.style.display = 'none';
   });
   // pdfDropZone removed
@@ -2633,14 +3018,14 @@ function renderFolderView(container, which) {
   if (which === 'past') {
     list = trips.filter(t => t.end_date && t.end_date < today);
     list.sort((a,b) => (b.start_date||'').localeCompare(a.start_date||'')); // newest first
-    title = 'Past trips';
-    emptyMsg = 'No past trips yet.';
+    title = t('folder.past_title');
+    emptyMsg = t('folder.past_empty');
   } else {
     const upcoming = trips.filter(t => !t.end_date || t.end_date >= today);
     upcoming.sort((a,b) => (a.start_date||'').localeCompare(b.start_date||''));
     list = upcoming.slice(UPCOMING_LIMIT);
-    title = 'More trips';
-    emptyMsg = 'No additional trips.';
+    title = t('folder.more_title');
+    emptyMsg = t('folder.more_empty');
   }
 
   if (!list.length) {
@@ -2648,14 +3033,14 @@ function renderFolderView(container, which) {
     return;
   }
 
-  const rows = list.map(t => {
-    const segCount = t.segments ? t.segments.length : 0;
-    const dates = (t.start_date || t.end_date)
-      ? `${fmtShort(t.start_date)||'?'} – ${fmtShort(t.end_date)||'?'}` : 'No dates';
-    const segsLabel = segCount ? `<span style="color:var(--ink4);font-size:12px">${segCount} segment${segCount===1?'':'s'}</span>` : '';
-    return `<div class="folder-trip-row" onclick="sidebarSelect('${t.id}')">
+  const rows = list.map(tr => {
+    const segCount = tr.segments ? tr.segments.length : 0;
+    const dates = (tr.start_date || tr.end_date)
+      ? `${fmtShort(tr.start_date)||'?'} – ${fmtShort(tr.end_date)||'?'}` : t('folder.no_dates');
+    const segsLabel = segCount ? `<span style="color:var(--ink4);font-size:12px">${segCount} ${tc('shared.segment', segCount)}</span>` : '';
+    return `<div class="folder-trip-row" onclick="sidebarSelect('${tr.id}')">
       <div>
-        <div style="font-size:14px;font-weight:500;color:var(--ink)">${t.name}</div>
+        <div style="font-size:14px;font-weight:500;color:var(--ink)">${tr.name}</div>
         <div style="font-size:12px;color:var(--ink3);margin-top:2px">${dates}</div>
       </div>
       ${segsLabel}
@@ -2665,7 +3050,7 @@ function renderFolderView(container, which) {
   container.innerHTML = `
     <div style="display:flex;align-items:center;gap:10px;margin-bottom:1.2rem">
       <h2 style="font-size:1.1rem;font-weight:600;color:var(--ink);margin:0">${title}</h2>
-      <span style="font-size:12px;color:var(--ink4)">${list.length} trip${list.length===1?'':'s'}</span>
+      <span style="font-size:12px;color:var(--ink4)">${tc('folder.trip_count', list.length)}</span>
     </div>
     <div class="folder-trip-list">${rows}</div>`;
 }
@@ -2676,232 +3061,74 @@ function renderTripDD() { renderSidebar(); }
 function appendStuckCard(message) {
   const thread = document.getElementById('nlThread');
   if (!thread) return;
-  const msg = message || "I\'m not sure I can help with this. It might be outside my current capabilities, or there could be a bug.";
+  const msg = message || t('stuck.default_message');
   const card = document.createElement('div');
   card.className = 'stuck-card';
   card.innerHTML = `
     <p>${msg}</p>
     <div class="stuck-actions">
-      <a class="stuck-btn primary" href="mailto:add@traveldex.ch?subject=Bug+report&body=What+I+tried+to+do:%0A%0AWhat+happened:%0A%0ABrowser:" target="_blank">🐛 Report a bug</a>
-      <a class="stuck-btn" href="mailto:add@traveldex.ch?subject=Feature+request&body=What+I'd+like+Traveldex+to+do:" target="_blank">✦ Request a feature</a>
-      <button class="stuck-btn" onclick="cancelDialog()">Start over</button>
+      <a class="stuck-btn primary" href="mailto:add@traveldex.ch?subject=Bug+report&body=What+I+tried+to+do:%0A%0AWhat+happened:%0A%0ABrowser:" target="_blank">${t('stuck.report_bug')}</a>
+      <a class="stuck-btn" href="mailto:add@traveldex.ch?subject=Feature+request&body=What+I'd+like+Traveldex+to+do:" target="_blank">${t('stuck.request_feature')}</a>
+      <button class="stuck-btn" onclick="cancelDialog()">${t('stuck.start_over')}</button>
     </div>`;
   thread.appendChild(card);
   thread.scrollTop = thread.scrollHeight;
 }
 
 
-// ── Upload core (shared fetch logic — used by the unified attach flow below) ──
-async function uploadPdfCore(file, prog) {
-  if (prog) { prog.style.display = 'block'; prog.textContent = `Parsing ${file.name}…`; }
-  try {
-    const form = new FormData();
-    form.append('file', file);
-    const url = `${API}/api/emails/upload-pdf?trip_id=${encodeURIComponent(currentTrip.id)}`;
-    const r = await fetch(url, { method: 'POST', credentials: 'include', body: form });
-    const res = await r.json();
-    if (!r.ok) throw new Error(res.detail || 'Upload failed');
-
-    if (res.parse_status === 'no_segments') {
-      toast(`No travel details found in "${file.name}"`);
-    } else if (res.parse_status === 'failed') {
-      toast(`Could not process "${file.name}": ` + (res.error || 'unknown error'));
-    } else if (res.segments_created > 0) {
-      toast(`✓ Added ${res.segments_created} segment${res.segments_created > 1 ? 's' : ''} from ${file.name}`);
-      return true;
-    }
-  } catch(e) {
-    toast(`Upload failed for "${file.name}" [ERR13]: ` + e.message);
-    console.error('[ERR13]', e);
-  }
-  return false;
-}
-
-async function uploadImagesCore(files, prog) {
-  if (prog) {
-    prog.style.display = 'block';
-    prog.textContent = files.length === 1 ? `Parsing ${files[0].name}…` : `Parsing ${files.length} images…`;
-  }
-  try {
-    const form = new FormData();
-    files.forEach(f => form.append('files', f));
-    const url = `${API}/api/emails/upload-image?trip_id=${encodeURIComponent(currentTrip.id)}`;
-    const r = await fetch(url, { method: 'POST', credentials: 'include', body: form });
-    const res = await r.json();
-    if (!r.ok) throw new Error(res.detail || 'Upload failed');
-
-    if (res.parse_status === 'no_segments') {
-      toast('No travel details found in that image — try a clearer photo');
-    } else if (res.parse_status === 'failed') {
-      toast('Could not process image: ' + (res.error || 'unknown error'));
-    } else if (res.segments_created > 0) {
-      toast(`✓ Added ${res.segments_created} segment${res.segments_created > 1 ? 's' : ''} from photo`);
-      return true;
-    }
-  } catch(e) {
-    toast('Image upload failed [ERR14]: ' + e.message);
-    console.error('[ERR14]', e);
-  }
-  return false;
-}
-
-async function _refreshAfterUpload() {
-  await loadTrips();
-  const updated = trips.find(t => t.id === currentTrip.id);
-  if (updated) selectTrip(updated);
-}
-
-
-// ── Legacy single-purpose upload (still used by the Home page quick-action tiles) ──
+// ── PDF Upload ────────────────────────────────────────────────────────────────
 function triggerPdfUpload() {
-  if (!currentTrip) { toast('Select a trip first'); return; }
+  // No trip selected is fine now — the upload auto-creates and auto-names a
+  // trip from whatever the PDF turns out to contain, same as adding a segment
+  // manually with nothing selected.
   document.getElementById('pdfFileInput').click();
 }
 
 async function handlePdfFile(file) {
   if (!file) return;
-  if (!file.name.toLowerCase().endsWith('.pdf')) { toast('Please select a PDF file'); return; }
-  if (!currentTrip) { toast('Select a trip first'); return; }
-  const prog = document.getElementById('pdfProgress');
-  const ok = await uploadPdfCore(file, prog);
-  if (prog) { prog.textContent = ''; prog.style.display = 'none'; }
-  document.getElementById('pdfFileInput').value = '';
-  if (ok) await _refreshAfterUpload();
-}
-
-const IMAGE_EXT_RE = /\.(jpe?g|png|webp|gif|heic|heif)$/i;
-
-function triggerImageUpload() {
-  if (!currentTrip) { toast('Select a trip first'); return; }
-  document.getElementById('imageFileInput').click();
-}
-
-async function handleImageFiles(fileList) {
-  const files = Array.from(fileList || []);
-  if (!files.length) return;
-  if (!currentTrip) { toast('Select a trip first'); return; }
-  const bad = files.find(f => !IMAGE_EXT_RE.test(f.name));
-  if (bad) { toast(`Please select image files only (jpg/png/webp/gif/heic) — "${bad.name}" isn't one`); return; }
-  if (files.length > 6) { toast('Maximum 6 images per upload'); return; }
-  const prog = document.getElementById('pdfProgress');
-  const ok = await uploadImagesCore(files, prog);
-  if (prog) { prog.textContent = ''; prog.style.display = 'none'; }
-  document.getElementById('imageFileInput').value = '';
-  if (ok) await _refreshAfterUpload();
-}
-
-
-// ── Unified attach: one control for type / drop / paste / browse ──────────────
-// Classifies a raw file list into pdfs/images/rejected purely on name+mime —
-// no side effects — so the routing logic is easy to reason about (and unit-test).
-function classifyAttachFiles(fileList) {
-  const files = Array.from(fileList || []);
-  const pdfs = [], images = [], rejected = [];
-  for (const f of files) {
-    const name = (f.name || '').toLowerCase();
-    const type = (f.type || '').toLowerCase();
-    if (name.endsWith('.pdf') || type === 'application/pdf') {
-      pdfs.push(f);
-    } else if (IMAGE_EXT_RE.test(name) || type.startsWith('image/')) {
-      images.push(f);
-    } else {
-      rejected.push(f);
-    }
-  }
-  return {pdfs, images, rejected};
-}
-
-function triggerAttachUpload() {
-  if (!currentTrip) { toast('Select a trip first'); return; }
-  document.getElementById('attachFileInput').click();
-}
-
-async function handleAttachFiles(fileList) {
-  const files = Array.from(fileList || []);
-  if (!files.length) return;
-  if (!currentTrip) { toast('Select a trip first'); return; }
-
-  const {pdfs, images, rejected} = classifyAttachFiles(files);
-
-  if (rejected.length) {
-    toast(`Skipped ${rejected.length} file${rejected.length > 1 ? 's' : ''} — only PDF and image files are supported`);
-  }
-  if (!pdfs.length && !images.length) {
-    document.getElementById('attachFileInput').value = '';
-    return;
-  }
-  if (images.length > 6) {
-    toast('Maximum 6 images per upload — using the first 6');
-    images.length = 6;
-  }
+  if (!file.name.toLowerCase().endsWith('.pdf')) { toast(t('pdf.select_pdf_file')); return; }
 
   const prog = document.getElementById('pdfProgress');
-  let anyOk = false;
+  if (prog) { prog.style.display = 'block'; prog.textContent = t('pdf.parsing', {name: file.name}); }
 
-  // Sequential, not parallel: keeps the progress text readable and avoids
-  // hammering the ingest API if someone drops a big mixed batch at once.
-  for (const pdf of pdfs) {
-    if (await uploadPdfCore(pdf, prog)) anyOk = true;
-  }
-  if (images.length) {
-    if (await uploadImagesCore(images, prog)) anyOk = true;
-  }
+  try {
+    const form = new FormData();
+    form.append('file', file);
 
-  if (prog) { prog.textContent = ''; prog.style.display = 'none'; }
-  document.getElementById('attachFileInput').value = '';
-  if (anyOk) await _refreshAfterUpload();
+    const url = currentTrip
+      ? `${API}/api/emails/upload-pdf?trip_id=${encodeURIComponent(currentTrip.id)}`
+      : `${API}/api/emails/upload-pdf`;
+    const r = await fetch(url, { method: 'POST', credentials: 'include', body: form });
+    const res = await r.json();
+
+    if (!r.ok) throw new Error(res.detail || 'Upload failed');
+
+    if (res.parse_status === 'no_segments') {
+      toast(t('pdf.no_segments_found'));
+    } else if (res.parse_status === 'failed') {
+      toast(t('pdf.process_failed', {error: res.error || t('pdf.unknown_error')}));
+    } else if (res.segments_created > 0) {
+      await loadTrips();
+      const updated = trips.find(t => t.id === res.trip_id) || (res.trip_id ? {id: res.trip_id} : null);
+      if (updated) await selectTrip(updated);
+      toast(res.trip_created ? tc('pdf.segments_added_new_trip', res.segments_created) : tc('pdf.segments_added', res.segments_created));
+    }
+  } catch(e) {
+    toast(t('pdf.upload_failed') + ' [ERR13]: ' + e.message);
+    console.error('[ERR13]', e);
+  } finally {
+    if (prog) { prog.textContent = ''; prog.style.display = 'none'; }
+    document.getElementById('pdfFileInput').value = '';
+  }
 }
-
-// Drag-and-drop anywhere on the nl-bar; paste anywhere in its text input.
-(function wireAttachDropAndPaste() {
-  const bar = document.getElementById('nlBar');
-  const input = document.getElementById('nlInput');
-  if (!bar || !input) return;
-
-  let dragDepth = 0; // dragenter/dragleave fire on every child — count to avoid flicker
-  bar.addEventListener('dragenter', (e) => {
-    e.preventDefault();
-    dragDepth++;
-    bar.classList.add('drag-over');
-  });
-  bar.addEventListener('dragover', (e) => e.preventDefault());
-  bar.addEventListener('dragleave', () => {
-    dragDepth = Math.max(0, dragDepth - 1);
-    if (dragDepth === 0) bar.classList.remove('drag-over');
-  });
-  bar.addEventListener('drop', (e) => {
-    e.preventDefault();
-    dragDepth = 0;
-    bar.classList.remove('drag-over');
-    if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length) {
-      handleAttachFiles(e.dataTransfer.files);
-    }
-  });
-
-  input.addEventListener('paste', (e) => {
-    const items = e.clipboardData && e.clipboardData.items;
-    if (!items) return;
-    const files = [];
-    for (const item of items) {
-      if (item.kind === 'file') {
-        const f = item.getAsFile();
-        if (f) files.push(f);
-      }
-    }
-    if (files.length) {
-      e.preventDefault(); // a pasted image has no useful text form anyway
-      handleAttachFiles(files);
-    }
-  });
-})();
 
 
 // ── Calendar subscription ─────────────────────────────────────────────────────
 async function openCalendarModal() {
   if (!currentTrip) return;
   document.getElementById('calendarOverlay').classList.add('open');
-  document.getElementById('calTripUrl').textContent = 'Loading…';
-  document.getElementById('calUserUrl').textContent = 'Loading…';
+  document.getElementById('calTripUrl').textContent = t('common.loading');
+  document.getElementById('calUserUrl').textContent = t('common.loading');
 
   try {
     const r = await fetch(`${API}/api/trips/${currentTrip.id}/calendar-token`, {credentials:'include'});
@@ -2927,6 +3154,23 @@ function copyCalUrl(elId) {
   navigator.clipboard.writeText(url).then(() => toast('URL copied to clipboard'));
 }
 
+function toggleFabBar() {
+  const bar = document.getElementById('mobFabBar');
+  const scrim = document.getElementById('mobFabScrim');
+  const expand = !bar.classList.contains('expanded');
+  bar.classList.toggle('expanded', expand);
+  if (scrim) scrim.classList.toggle('open', expand);
+}
+function collapseFabBar() {
+  document.getElementById('mobFabBar').classList.remove('expanded');
+  const scrim = document.getElementById('mobFabScrim');
+  if (scrim) scrim.classList.remove('open');
+}
+function fabAction(fnName) {
+  collapseFabBar();
+  window[fnName]();
+}
+
 function toggleSidebar() {
   document.getElementById('sidebar').classList.toggle('mob-open');
   document.getElementById('mobOverlay').classList.toggle('open');
@@ -2939,10 +3183,18 @@ function closeSidebar() {
 async function selectTrip(trip) {
   if (!trip) return;
   const tripPath = `/trip/${trip.id}`;
-  if (location.pathname !== tripPath) history.pushState({}, '', tripPath);
-  const etb = document.getElementById('editTripBtn'); if (etb) etb.style.display = 'inline-flex';
-  const asb = document.getElementById('addSegBtn'); if (asb) asb.style.display = 'inline-flex';
-  const atb = document.getElementById('tripAttachBtn'); if (atb) atb.style.display = 'inline-flex';
+  if (window.location.pathname !== tripPath) {
+    window.history.pushState({tripId: trip.id}, '', tripPath);
+  }
+  // Only show these as top-of-page buttons on desktop; on mobile they'd
+  // duplicate the bottom action bar (fab.ai/fab.manual/fab.upload) and
+  // "Edit trip" is reachable by tapping the trip title instead.
+  if (window.innerWidth > 700) {
+    const etb = document.getElementById('editTripBtn'); if (etb) etb.style.display = 'inline-flex';
+    const asb = document.getElementById('addSegBtn'); if (asb) asb.style.display = 'inline-flex';
+  }
+  const avTrip = document.getElementById('hdrAvatar');
+  if (avTrip) avTrip.style.display = 'none';
   if (document.activeElement) document.activeElement.blur();
   closeInbox(); closeProfile(); _showMainContent();
   if (window.innerWidth <= 700) closeSidebar();
@@ -2963,26 +3215,21 @@ async function selectTrip(trip) {
 }
 
 function renderMeta() {
-  const t = currentTrip;
-  const locPart = t.location ? `${t.location} · ` : '';
-  const datePart = [fmt(t.start_date), fmt(t.end_date)].filter(Boolean).join(' – ');
+  const trip = currentTrip;
+  const locPart = trip.location ? `${trip.location} · ` : '';
+  const datePart = [fmt(trip.start_date), fmt(trip.end_date)].filter(Boolean).join(' – ');
   document.getElementById('tripMeta').textContent = locPart + datePart;
+  applyTripHeroCover(trip);
   document.getElementById('statusBar').style.display = 'flex';
-  document.getElementById('sDep').textContent = fmtShort(t.start_date) || '—';
-  document.getElementById('sRet').textContent = fmtShort(t.end_date) || '—';
-  const segs = t.segments || [];
+  document.getElementById('sDep').textContent = fmtShort(trip.start_date) || '—';
+  document.getElementById('sRet').textContent = fmtShort(trip.end_date) || '—';
+  const segs = trip.segments || [];
   document.getElementById('sSeg').textContent = segs.length;
-  if (t.start_date) {
-    const diff = Math.ceil((new Date(t.start_date) - new Date()) / 86400000);
-    document.getElementById('sNext').textContent =
-      diff > 0 ? `${diff}d` : diff === 0 ? 'Today' : 'Past';
-  }
   const review = segs.filter(s => s.parse_status === 'needs_review' || s.parse_status === 'failed');
   const rb = document.getElementById('reviewBanner');
   if (review.length) {
     rb.style.display = 'flex';
-    document.getElementById('reviewText').textContent =
-      `${review.length} segment${review.length>1?'s':''} need${review.length>1?'':'s'} review.`;
+    document.getElementById('reviewText').textContent = tc('trip.review_needed', review.length);
   } else {
     rb.style.display = 'none';
   }
@@ -2990,22 +3237,17 @@ function renderMeta() {
 
 // ── TIMELINE ─────────────────────────────────────────────────
 const TYPE_CONFIG = {
-  flight:      {icon:'✈',  label:'Flight',      category:'transport', blocking:true,  from:'ZRH or Zurich',    to:'HRG or Hurghada',   carrier:'Swiss LX 392',              fromLbl:'From',     toLbl:'To',               carrierLbl:'Flight'},
-  hotel:       {icon:'🏨', label:'Hotel',        category:'stay',      blocking:false, from:'City or address',  to:'',                  carrier:'Hotel name',                fromLbl:'Location', toLbl:'Check-out date',   carrierLbl:'Property'},
-  train:       {icon:'🚂', label:'Train',        category:'transport', blocking:true,  from:'Bern Hbf',         to:'Zürich HB',         carrier:'SBB IC 1',                  fromLbl:'From',     toLbl:'To',               carrierLbl:'Train'},
-  taxi:        {icon:'🚕', label:'Taxi',         category:'transport', blocking:true,  from:'Pickup address',   to:'Dropoff address',   carrier:'Driver or company name',    fromLbl:'Pickup',   toLbl:'Dropoff',          carrierLbl:'Driver / Company'},
-  car:         {icon:'🚗', label:'Car',          category:'transport', blocking:false, from:'Pick-up',          to:'Drop-off',          carrier:'Hertz / Avis…',             fromLbl:'Pick-up',  toLbl:'Drop-off',         carrierLbl:'Provider'},
-  activity:    {icon:'🎯', label:'Activity',     category:'generic',   blocking:true,  from:'Location',         to:'',                  carrier:'Operator',                  fromLbl:'Location', toLbl:'',                 carrierLbl:'Activity name'},
-  event:       {icon:'📅', label:'Event',        category:'generic',   blocking:true,  from:'Location',         to:'',                  carrier:'e.g. host, organizer',      fromLbl:'Location', toLbl:'',                 carrierLbl:'With / Reference'},
-  meeting:     {icon:'🤝', label:'Meeting',      category:'generic',   blocking:true,  from:'Location',         to:'',                  carrier:'e.g. attendees, company',   fromLbl:'Location', toLbl:'',                 carrierLbl:'With'},
-  appointment: {icon:'🩺', label:'Appointment',  category:'generic',   blocking:true,  from:'Location',         to:'',                  carrier:'e.g. doctor, clinic',       fromLbl:'Location', toLbl:'',                 carrierLbl:'With'},
-  other:       {icon:'📌', label:'Other',        category:'generic',   blocking:true,  from:'',                 to:'',                  carrier:'',                          fromLbl:'Location', toLbl:'',                 carrierLbl:'Name'},
+  flight:      {icon:'✈',  label:'type.flight.label',      category:'transport', blocking:true,  from:'ZRH or Zurich',    to:'HRG or Hurghada',   carrier:'Swiss LX 392',              fromLbl:'type.flight.from_lbl',     toLbl:'type.flight.to_lbl',               carrierLbl:'type.flight.carrier_lbl'},
+  hotel:       {icon:'🏨', label:'type.hotel.label',        category:'stay',      blocking:false, from:'City or address',  to:'',                  carrier:'Hotel name',                fromLbl:'type.hotel.from_lbl', toLbl:'type.hotel.to_lbl',   carrierLbl:'type.hotel.carrier_lbl'},
+  train:       {icon:'🚂', label:'type.train.label',        category:'transport', blocking:true,  from:'Bern Hbf',         to:'Zürich HB',         carrier:'SBB IC 1',                  fromLbl:'type.train.from_lbl',     toLbl:'type.train.to_lbl',               carrierLbl:'type.train.carrier_lbl'},
+  taxi:        {icon:'🚕', label:'type.taxi.label',         category:'transport', blocking:true,  from:'Pickup address',   to:'Dropoff address',   carrier:'Driver or company name',    fromLbl:'type.taxi.from_lbl',   toLbl:'type.taxi.to_lbl',          carrierLbl:'type.taxi.carrier_lbl'},
+  car:         {icon:'🚗', label:'type.car.label',          category:'transport', blocking:false, from:'Pick-up',          to:'Drop-off',          carrier:'Hertz / Avis…',             fromLbl:'type.car.from_lbl',  toLbl:'type.car.to_lbl',         carrierLbl:'type.car.carrier_lbl'},
+  activity:    {icon:'🎯', label:'type.activity.label',     category:'generic',   blocking:true,  from:'Location',         to:'',                  carrier:'Operator',                  fromLbl:'type.generic.location_lbl', toLbl:'',                 carrierLbl:'type.activity.carrier_lbl'},
+  event:       {icon:'📅', label:'type.event.label',        category:'generic',   blocking:true,  from:'Location',         to:'',                  carrier:'e.g. host, organizer',      fromLbl:'type.generic.location_lbl', toLbl:'',                 carrierLbl:'type.generic.with_ref_lbl'},
+  meeting:     {icon:'🤝', label:'type.meeting.label',      category:'generic',   blocking:true,  from:'Location',         to:'',                  carrier:'e.g. attendees, company',   fromLbl:'type.generic.location_lbl', toLbl:'',                 carrierLbl:'type.generic.with_lbl'},
+  appointment: {icon:'🩺', label:'type.appointment.label',  category:'generic',   blocking:true,  from:'Location',         to:'',                  carrier:'e.g. doctor, clinic',       fromLbl:'type.generic.location_lbl', toLbl:'',                 carrierLbl:'type.generic.with_lbl'},
+  other:       {icon:'📌', label:'type.other.label',        category:'generic',   blocking:true,  from:'',                 to:'',                  carrier:'',                          fromLbl:'type.generic.location_lbl', toLbl:'',                 carrierLbl:'type.generic.name_lbl'},
 };
-// Colored seg-icon backgrounds only exist for these seven categories (see --cat-* CSS
-// vars) — everything else (event/meeting/appointment, and any user-defined custom type)
-// falls back to the neutral "other" tint rather than being left unstyled.
-const SEG_ICON_COLORED_TYPES = new Set(['flight','hotel','train','car','activity','taxi','other']);
-function segIconClass(type) { return 'seg-icon-' + (SEG_ICON_COLORED_TYPES.has(type) ? type : 'other'); }
 let customTypes = []; // [{id,key,label,icon}] — user's saved custom segment types, loaded from API
 
 async function loadCustomTypes() {
@@ -3057,13 +3299,13 @@ async function saveNewType() {
 function typeCfg(type) {
   if (TYPE_CONFIG[type]) return TYPE_CONFIG[type];
   const ct = customTypes.find(c => c.key === type);
-  if (ct) return {icon: ct.icon, label: ct.label, category:'generic', blocking:true, from:'Location', to:'', carrier:'', fromLbl:'Location', toLbl:'', carrierLbl:'With / Reference'};
+  if (ct) return {icon: ct.icon, label: ct.label, category:'generic', blocking:true, from:'Location', to:'', carrier:'', fromLbl:'type.generic.location_lbl', toLbl:'', carrierLbl:'type.generic.with_ref_lbl'};
   return TYPE_CONFIG.other;
 }
 function typeIcon(type) { return typeCfg(type).icon; }
 const TYPE_ICON = new Proxy({}, {get: (_, type) => typeIcon(type)});
 const BADGE     = {ok:'badge-pending',needs_review:'badge-review',failed:'badge-review',pending:'badge-pending'};
-const BADGE_LBL = {ok:'Unconfirmed',needs_review:'Needs review',failed:'Failed',pending:'Pending'};
+const BADGE_LBL = {ok:'badge.unconfirmed',needs_review:'badge.needs_review',failed:'badge.failed',pending:'badge.pending'};
 
 function renderTimeline() {
   const tl   = document.getElementById('timeline');
@@ -3071,8 +3313,8 @@ function renderTimeline() {
     .sort((a,b) => (a.departs_at||'').localeCompare(b.departs_at||''));
   if (!segs.length) {
     tl.innerHTML = `<div class="empty">
-      <div class="empty-title">No segments yet</div>
-      <div class="empty-sub">Type in the bar above, or use + Add segment.</div>
+      <div class="empty-title">${t('timeline.empty_title')}</div>
+      <div class="empty-sub">${t('timeline.empty_sub')}</div>
     </div>`; return;
   }
   const days = {};
@@ -3093,15 +3335,19 @@ function renderTimeline() {
       const duration   = flightDuration(s.departs_at, s.arrives_at, s.departs_tz, s.arrives_tz);
       const isConfirmed = s.confirmed || !!s.confirmation_ref;
       const bClass     = isConfirmed ? 'badge-ok' : BADGE[s.parse_status] || 'badge-pending';
-      const bLbl       = isConfirmed ? 'Confirmed' : BADGE_LBL[s.parse_status] || 'Pending';
-      const nights     = isHotel && s.meta && s.meta.nights ? ` · ${s.meta.nights} nights` : '';
+      const bLbl       = t(isConfirmed ? 'badge.confirmed' : (BADGE_LBL[s.parse_status] || 'badge.pending'));
+      const nights     = isHotel && s.meta && s.meta.nights ? ` · ${tc('timeline.nights', s.meta.nights)}` : '';
 
-      // Route label
+      // Route label — truncated (full origin/destination can be a whole PDF
+      // address for car/taxi segments; the collapsed card is not the place
+      // to spell that out — tapping the card opens the full detail view).
       const orig  = s.origin      || '—';
       const dest  = s.destination || null;
-      const routeHtml = dest
-        ? `${orig}<span class="arr"> → </span>${dest}`
-        : orig;
+      const origShown = truncateText(orig, 40);
+      const destShown = dest ? truncateText(dest, 40) : null;
+      const routeHtml = destShown
+        ? `<span title="${(orig||'').replace(/"/g,'&quot;')}">${origShown}</span><span class="arr"> → </span><span title="${(dest||'').replace(/"/g,'&quot;')}">${destShown}</span>`
+        : `<span title="${(orig||'').replace(/"/g,'&quot;')}">${origShown}</span>`;
 
       // Time strip for flights/trains
       let timeStrip = '';
@@ -3131,12 +3377,12 @@ function renderTimeline() {
         const coStr   = coDate ? `${fmtShort(coDate)}${coTime}` : '—';
         const starsHtml = m.stars ? ' ' + '★'.repeat(Math.min(parseInt(m.stars)||0,5)) : '';
         const phoneHtml = m.phone ? `<div class="hotel-phone">📞 ${m.phone}</div>` : '';
-        const addrHtml  = m.address ? `<div class="hotel-addr">📍 ${m.address}</div>` : '';
+        const addrHtml  = (s.address||m.address) ? `<div class="hotel-addr">📍 ${s.address||m.address}</div>` : '';
         hotelStrip = `
           <div class="hotel-dates">
-            <span class="hotel-ci"><span class="hotel-dt-lbl">Check-in</span> ${ciStr}</span>
+            <span class="hotel-ci"><span class="hotel-dt-lbl">${t('timeline.checkin')}</span> ${ciStr}</span>
             <span class="hotel-arrow">→</span>
-            <span class="hotel-co"><span class="hotel-dt-lbl">Check-out</span> ${coStr}</span>
+            <span class="hotel-co"><span class="hotel-dt-lbl">${t('timeline.checkout')}</span> ${coStr}</span>
           </div>
           ${phoneHtml}${addrHtml}`;
       }
@@ -3145,12 +3391,13 @@ function renderTimeline() {
         <div class="seg-tc"><span class="seg-time">${isHotel ? '' : (depTime||'—')}</span><div class="seg-line"></div></div>
         <div class="seg-card ${s.type}" onclick="toggleDetail(this)">
           <div class="seg-top">
-            <span class="seg-icon ${segIconClass(s.type)}">${TYPE_ICON[s.type]||'📌'}</span>
+            <span class="seg-icon">${TYPE_ICON[s.type]||'📌'}</span>
             <div class="seg-main">
               <div class="seg-route">${isHotel ? (s.carrier||orig) : routeHtml}${!isHotel ? nights : ''}</div>
               ${isHotel ? hotelStrip : (timeStrip || '')}
               ${!isHotel && sub ? `<div class="seg-sub">${sub}</div>` : ''}
-              ${isHotel && m.stars ? `<div class="seg-sub">${'★'.repeat(Math.min(parseInt(m.stars)||0,5))} ${m.nights ? m.nights+' nights' : ''}</div>` : ''}
+              ${!isHotel && s.address ? `<div class="hotel-addr">📍 ${s.address}</div>` : ''}
+              ${isHotel && m.stars ? `<div class="seg-sub">${'★'.repeat(Math.min(parseInt(m.stars)||0,5))} ${m.nights ? tc('timeline.nights', m.nights) : ''}</div>` : ''}
             </div>
             <div class="seg-right">
               ${s.confirmation_ref ? `<div class="conf-ref">${s.confirmation_ref}</div>` : ''}
@@ -3160,10 +3407,10 @@ function renderTimeline() {
           <div class="seg-detail">
             ${detailFields(s)}
             <div style="grid-column:1/-1" class="seg-actions">
-              <button class="btn btn-ghost btn-sm" onclick="event.stopPropagation();openEditSeg('${s.id}')">Edit</button>
-              <button class="btn btn-ghost btn-sm" onclick="event.stopPropagation();openSegDetails('${s.id}')">Details</button>
-              ${!isConfirmed && bookingUrl(s) && ['flight','train'].includes(s.type) ? `<a class="btn btn-accent btn-sm" href="${bookingUrl(s)}" target="_blank" rel="noopener" onclick="event.stopPropagation()" style="text-decoration:none">🎫 Book</a>` : ''}
-              <button class="btn btn-danger btn-sm" onclick="event.stopPropagation();deleteSeg('${s.id}')">Delete</button>
+              <button class="btn btn-ghost btn-sm" onclick="event.stopPropagation();openEditSeg('${s.id}')">${t('timeline.edit_btn')}</button>
+              <button class="btn btn-ghost btn-sm" onclick="event.stopPropagation();openSegDetails('${s.id}')">${t('timeline.details_btn')}</button>
+              ${!isConfirmed && bookingUrl(s) && ['flight','train'].includes(s.type) ? `<a class="btn btn-accent btn-sm" href="${bookingUrl(s)}" target="_blank" rel="noopener" onclick="event.stopPropagation()" style="text-decoration:none">${t('timeline.book_btn')}</a>` : ''}
+              <button class="btn btn-danger btn-sm" onclick="event.stopPropagation();deleteSeg('${s.id}')">${t('timeline.delete_btn')}</button>
             </div>
           </div>
         </div>
@@ -3171,7 +3418,7 @@ function renderTimeline() {
       if (isHotel && s.meta && s.meta.nights && s.meta.nights > 1) {
         html += `<div class="bridge">
           <div class="bridge-line"><div class="bridge-bar"></div></div>
-          <div class="bridge-lbl">${s.meta.nights} nights · ${s.carrier||s.origin||''}</div>
+          <div class="bridge-lbl">${tc('timeline.nights', s.meta.nights)} · ${s.carrier||s.origin||''}</div>
         </div>`;
       }
     });
@@ -3179,9 +3426,75 @@ function renderTimeline() {
   tl.innerHTML = html;
 }
 
-function df(lbl, val) {
+// Cuts long text at a word boundary and adds an ellipsis. Booking PDFs often
+// spell out a full, redundant address (repeated postal codes, district names
+// tacked on twice) — shown in full it turns a small detail card into a wall
+// of wrapped text. The full text is never lost: callers keep it as the link
+// href and the title tooltip, this only shortens what's printed on screen.
+function truncateText(text, max) {
+  if (!text || text.length <= max) return text;
+  const cut = text.slice(0, max);
+  const lastSpace = cut.lastIndexOf(' ');
+  return (lastSpace > max * 0.6 ? cut.slice(0, lastSpace) : cut).trimEnd() + '…';
+}
+
+function escapeAttr(s) {
+  return String(s).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+// "more" link handler for a truncated Notes field: swaps in the full text
+// (stashed on the span's data-full attribute) and removes itself.
+function toggleNotesFull(btn) {
+  const span = btn.previousElementSibling;
+  if (span) span.textContent = span.dataset.full || span.textContent;
+  btn.remove();
+}
+
+// Renders text as a tappable map link: precise pin if we have geocoded
+// coordinates (from enrichment), otherwise a map search on the raw text —
+// still clickable, just less precise. Used anywhere an address/place name is
+// shown in a segment's detail card. Display text is truncated (full text
+// stays as the link target and hover tooltip) so one long address can't
+// stretch the whole card.
+function mapLink(text, lat, lon, maxChars) {
+  if (!text) return '';
+  const url = (lat && lon)
+    ? `https://www.openstreetmap.org/?mlat=${lat}&mlon=${lon}#map=17/${lat}/${lon}`
+    : `https://www.openstreetmap.org/search?query=${encodeURIComponent(text)}`;
+  const shown = truncateText(text, maxChars || 60);
+  return `<a href="${url}" target="_blank" rel="noopener" title="${text.replace(/"/g,'&quot;')}" style="color:var(--blue)">${shown}</a>`;
+}
+
+// Directions link between two points, opened in whatever maps app the
+// visitor's device treats as default: Apple Maps on iOS/iPadOS (falls back to
+// maps.apple.com in the browser if the app isn't installed), Google Maps
+// directions everywhere else. Prefers geocoded lat/lon (precise pin) over the
+// raw address text (map-provider geocoding, can drift) when both are known.
+function directionsHref(fromText, fromLat, fromLon, toText, toLat, toLon) {
+  const from = (fromLat && fromLon) ? `${fromLat},${fromLon}` : (fromText || '');
+  const to   = (toLat   && toLon)   ? `${toLat},${toLon}`     : (toText   || '');
+  const isIOS = /iP(hone|ad|od)/.test(navigator.userAgent || '');
+  return isIOS
+    ? `https://maps.apple.com/?saddr=${encodeURIComponent(from)}&daddr=${encodeURIComponent(to)}`
+    : `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(from)}&destination=${encodeURIComponent(to)}`;
+}
+
+// Inline route preview via Google's undocumented no-API-key embed
+// (google.com/maps?...&output=embed). This isn't an officially supported
+// endpoint — no key, no billing, but also no SLA, so it could stop working
+// if Google changes it. Cheapest way to get an actual visual route on the
+// page rather than only a tap-out link; swap for the official Maps Embed
+// API (needs a key + Google Cloud billing) if this ever breaks.
+function embedMapSrc(fromText, fromLat, fromLon, toText, toLat, toLon) {
+  const from = (fromLat && fromLon) ? `${fromLat},${fromLon}` : (fromText || '');
+  const to   = (toLat   && toLon)   ? `${toLat},${toLon}`     : (toText   || '');
+  return `https://www.google.com/maps?saddr=${encodeURIComponent(from)}&daddr=${encodeURIComponent(to)}&output=embed`;
+}
+
+function df(lbl, val, full) {
   if (!val && val !== 0) return '';
-  return `<div><div class="det-lbl">${lbl}</div><div class="det-val">${val}</div></div>`;
+  const style = full ? ' style="grid-column:1/-1"' : '';
+  return `<div${style}><div class="det-lbl">${lbl}</div><div class="det-val">${val}</div></div>`;
 }
 
 function detailFields(s) {
@@ -3224,7 +3537,7 @@ function detailFields(s) {
 
   // ── HOTEL ─────────────────────────────────────────────
   if (type === 'hotel') {
-    out += df('Address', m.address);
+    { const _hAddr = s.address || m.address; out += df('Address', _hAddr ? mapLink(_hAddr, m.lat, m.lon) : null); }
     out += df('Room', m.room_type);
     out += df('Check-in', m.checkin_time);
     out += df('Check-out', m.checkout_time);
@@ -3240,22 +3553,39 @@ function detailFields(s) {
 
   }
 
-  // ── TAXI ──────────────────────────────────────────────
-  if (type === 'taxi') {
-    out += df('Driver', m.driver);
-    out += df('Phone', m.phone);
+  // ── CAR / TAXI (rental car, private transfers) ─────────
+  if (type === 'car' || type === 'taxi') {
+    const pickupText  = s.origin || '';
+    const dropoffText = s.destination || '';
+    if (pickupText)  out += df('Pickup',   mapLink(pickupText, m.pickup_lat, m.pickup_lon));
+    if (dropoffText) out += df('Drop-off', mapLink(dropoffText, m.dropoff_lat, m.dropoff_lon));
+    if (pickupText && dropoffText) {
+      const dirUrl = directionsHref(pickupText, m.pickup_lat, m.pickup_lon, dropoffText, m.dropoff_lat, m.dropoff_lon);
+      const embedUrl = embedMapSrc(pickupText, m.pickup_lat, m.pickup_lon, dropoffText, m.dropoff_lat, m.dropoff_lon);
+      out += `<div style="grid-column:1/-1;margin-top:6px">
+        <iframe src="${embedUrl}" style="width:100%;height:220px;border:0;border-radius:10px" loading="lazy" referrerpolicy="no-referrer-when-downgrade"></iframe>
+        <a href="${dirUrl}" target="_blank" rel="noopener" class="btn btn-primary btn-sm" style="display:inline-flex;align-items:center;gap:6px;text-decoration:none;margin-top:8px">🗺️ ${t('seg.get_directions')}</a>
+      </div>`;
+    } else if (m.enrich_status === 'no_match') {
+      out += `<div style="grid-column:1/-1;padding:6px 10px;background:#fef3e8;border-radius:6px;font-size:12px;color:#9a6000;border:1px solid #f5d5b0">
+        📍 Couldn't find map coordinates for the pickup/drop-off yet
+      </div>`;
+    }
+    if (type === 'taxi') out += df('Driver', m.driver);
+    out += df('Phone', m.phone ? `<a href="tel:${m.phone}" style="color:inherit">${m.phone}</a>` : null);
     out += df('Dep timezone', s.departs_tz);
     out += df('Price', m.price);
     out += df('Confirmation', s.confirmation_ref);
   }
 
   // ── GENERIC (event / meeting / appointment / activity / other / custom) ─────
-  if (!['flight','train','hotel','taxi'].includes(type)) {
-    if (m.address) {
+  if (!['flight','train','hotel','taxi','car'].includes(type)) {
+    const _addr = s.address || m.address;
+    if (_addr) {
       const mapUrl = m.lat && m.lon
         ? `https://www.openstreetmap.org/?mlat=${m.lat}&mlon=${m.lon}#map=17/${m.lat}/${m.lon}`
-        : `https://www.openstreetmap.org/search?query=${encodeURIComponent(m.address)}`;
-      out += df('Address', `<a href="${mapUrl}" target="_blank" style="color:var(--blue)">${m.address}</a>`);
+        : `https://www.openstreetmap.org/search?query=${encodeURIComponent(_addr)}`;
+      out += df('Address', `<a href="${mapUrl}" target="_blank" style="color:var(--blue)">${_addr}</a>`);
     } else if (m.enrich_status === 'no_match' && s.origin) {
       out += `<div style="grid-column:1/-1;padding:6px 10px;background:#fef3e8;border-radius:6px;font-size:12px;color:#9a6000;border:1px solid #f5d5b0">
         📍 Couldn't find an exact address for "${s.origin}"
@@ -3266,7 +3596,13 @@ function detailFields(s) {
   }
 
   // ── UNIVERSAL ─────────────────────────────────────────
-  if (m.notes) out += df('Notes', m.notes);
+  if (m.notes) {
+    if (m.notes.length > 160) {
+      out += df('Notes', `<span class="notes-txt" data-full="${escapeAttr(m.notes)}">${truncateText(m.notes, 160)}</span> <a href="#" onclick="toggleNotesFull(this);return false;" style="color:var(--blue);white-space:nowrap">${t('seg.notes_more')}</a>`, true);
+    } else {
+      out += df('Notes', m.notes, true);
+    }
+  }
   if (s.parse_status === 'needs_review' || s.parse_status === 'failed') {
     out += `<div><div class="det-lbl">Status</div><div class="det-val warn">Needs manual review</div></div>`;
   }
@@ -3389,7 +3725,7 @@ function activateDialog() {
   document.getElementById('nlBar').classList.add('dialog-active');
   document.getElementById('dialogThread').style.display = 'flex';
   document.getElementById('nlCancelBtn').style.display  = '';
-  document.getElementById('nlBtn').textContent = 'Send';
+  document.getElementById('nlBtn').textContent = t('common.send');
   document.getElementById('nlInput').placeholder = 'Reply…';
 }
 
@@ -3400,7 +3736,7 @@ function cancelDialog() {
   document.getElementById('dialogThread').innerHTML = '';
   document.getElementById('summaryArea').innerHTML  = '';
   document.getElementById('nlCancelBtn').style.display = 'none';
-  document.getElementById('nlBtn').textContent = 'Add';
+  document.getElementById('nlBtn').textContent = t('common.add');
   document.getElementById('nlInput').placeholder = 'e.g. flight ZRH to HRG Oct 10 07:15 Swiss LX392…';
   document.getElementById('nlInput').value = '';
   // no auto-focus
@@ -3552,9 +3888,9 @@ function setNlLoading(on) {
     thread.scrollTop = thread.scrollHeight;
   } else {
     btn.disabled = false;
-    btn.textContent = dlg.active ? 'Send' : 'Add';
-    const t = document.getElementById('thinkingBubble');
-    if (t) t.remove();
+    btn.textContent = dlg.active ? t('common.send') : t('common.add');
+    const bubble = document.getElementById('thinkingBubble');
+    if (bubble) bubble.remove();
   }
   input.disabled = on;
 }
@@ -3568,16 +3904,16 @@ function renderSummary(draft, avNote, ttNote) {
   const isGeneric = cfg.category === 'generic';
 
   const fields = [
-    ['Type',        cfg.label],
-    [isGeneric ? 'Location' : 'From', draft.origin],
-    isGeneric ? null : ['To', draft.destination],
-    ['Carrier',     draft.carrier],
-    ['Flight',      draft.flight_iata],
-    [isGeneric ? 'Starts' : 'Departs', fmtDraftTime(draft.departs_at, draft.departs_tz)],
-    [isGeneric ? 'Ends'   : 'Arrives', fmtDraftTime(draft.arrives_at, draft.arrives_tz)],
-    ['Ref',         draft.confirmation_ref],
-    ['Notes',       draft.meta && draft.meta.notes ? draft.meta.notes : null],
-    ['Check-in nights', draft.meta && draft.meta.nights ? draft.meta.nights : null],
+    [t('summary.field_type'),        t(cfg.label)],
+    [isGeneric ? t('summary.field_location') : t('summary.field_from'), draft.origin],
+    isGeneric ? null : [t('summary.field_to'), draft.destination],
+    [t('summary.field_carrier'),     draft.carrier],
+    [t('summary.field_flight'),      draft.flight_iata],
+    [isGeneric ? t('summary.field_starts') : t('summary.field_departs'), fmtDraftTime(draft.departs_at, draft.departs_tz)],
+    [isGeneric ? t('summary.field_ends')   : t('summary.field_arrives'), fmtDraftTime(draft.arrives_at, draft.arrives_tz)],
+    [t('summary.field_ref'),         draft.confirmation_ref],
+    [t('summary.field_notes'),       draft.meta && draft.meta.notes ? draft.meta.notes : null],
+    [t('summary.field_checkin_nights'), draft.meta && draft.meta.nights ? draft.meta.nights : null],
   ].filter(Boolean).filter(([, v]) => v);
 
   const fieldsHtml = fields.map(([lbl, val]) =>
@@ -3602,12 +3938,12 @@ function renderSummary(draft, avNote, ttNote) {
   const moreHtml = pending.length ? `
     <div class="av-note" style="align-items:flex-start">
       <span class="av-note-icon">✓</span>
-      <span>Saving this one first. I also spotted ${pending.length} more in your message — I'll offer to add ${pending.length === 1 ? 'it' : 'them'} right after:<br>${pending.map(p => `• ${p}`).join('<br>')}</span>
+      <span>${t('summary.more_segments_note', {n: pending.length, itThem: pending.length === 1 ? t('summary.it') : t('summary.them')})}<br>${pending.map(p => `• ${p}`).join('<br>')}</span>
     </div>` : '';
 
   area.innerHTML = `
     <div class="summary-card">
-      <div class="summary-header">${icon} ${(cfg.label||draft.type||'').toUpperCase()} SUMMARY</div>
+      <div class="summary-header">${icon} ${(cfg.label ? t(cfg.label) : draft.type||'').toUpperCase()} ${t('summary.header_suffix')}</div>
       <div class="summary-body">${fieldsHtml}</div>
     </div>
     ${avHtml}
@@ -3632,7 +3968,7 @@ async function confirmSave() {
   checkDateGuardrail(segDate, async (targetTripId) => {
    checkOverlapGuardrail(dlg.draft.type, dlg.draft.departs_at, dlg.draft.arrives_at, null, async () => {
     const saveBtn = document.querySelector('.summary-footer .btn-accent');
-    if (saveBtn) { saveBtn.disabled = true; saveBtn.textContent = 'Saving…'; }
+    if (saveBtn) { saveBtn.disabled = true; saveBtn.textContent = t('common.saving'); }
     try {
       const draft = {...dlg.draft};
       if (dlg.avNote) draft.aviationstack_note = dlg.avNote;
@@ -3679,22 +4015,25 @@ function pickType(btn, type) {
   document.getElementById('fFrom').placeholder     = p.from;
   document.getElementById('fTo').placeholder       = p.to;
   document.getElementById('fCarrier').placeholder  = p.carrier;
-  document.getElementById('lblFrom').textContent   = p.fromLbl;
-  document.getElementById('lblTo').textContent     = p.toLbl;
-  document.getElementById('lblCarrier').textContent= p.carrierLbl;
+  document.getElementById('lblFrom').textContent   = p.fromLbl ? t(p.fromLbl) : '';
+  document.getElementById('lblTo').textContent     = p.toLbl ? t(p.toLbl) : '';
+  document.getElementById('lblCarrier').textContent= p.carrierLbl ? t(p.carrierLbl) : '';
   const isHotelType  = p.category === 'stay';
   const isGeneric    = p.category === 'generic';
   const isFlightType = type === 'flight';
   document.getElementById('arrRow').style.display           = (isHotelType || isGeneric || ['flight','train'].includes(type)) ? 'grid' : 'none';
   document.getElementById('taxiFields').style.display       = type === 'taxi'  ? 'block' : 'none';
   document.getElementById('hotelFields').style.display      = isHotelType ? 'block' : 'none';
+  // Address field: show for all types with contextual placeholder
+  const addrPlaceholders = {flight:'e.g. Terminal 3, Zurich Airport', hotel:'e.g. Rua Bandeira Paulista, 555', train:'e.g. Zurich HB, Platform 4', taxi:'e.g. pickup street address'};
+  document.getElementById('fAddress').placeholder = addrPlaceholders[type] || 'Street address';
   document.getElementById('carrierRow').style.display       = isFlightType ? 'none' : '';
   document.getElementById('flightCarrierRow').style.display = isFlightType ? 'grid' : 'none';
   // Hotel / generic (event, meeting, appointment, other, custom): rename date/time labels
-  document.getElementById('lblDepDate').textContent = isHotelType ? 'Check-in date'  : (isGeneric ? 'Start date' : 'Departure date');
-  document.getElementById('lblDepTime').textContent = isHotelType ? 'Check-in time'  : (isGeneric ? 'Start time' : 'Departure time');
-  document.getElementById('lblArrDate').textContent = isHotelType ? 'Check-out date' : (isGeneric ? 'End date'   : 'Arrival date');
-  document.getElementById('lblArrTime').textContent = isHotelType ? 'Check-out time' : (isGeneric ? 'End time'   : 'Arrival time');
+  document.getElementById('lblDepDate').textContent = t(isHotelType ? 'type.dates.checkin_date'  : (isGeneric ? 'type.dates.start_date' : 'type.dates.departure_date'));
+  document.getElementById('lblDepTime').textContent = t(isHotelType ? 'type.dates.checkin_time'  : (isGeneric ? 'type.dates.start_time' : 'type.dates.departure_time'));
+  document.getElementById('lblArrDate').textContent = t(isHotelType ? 'type.dates.checkout_date' : (isGeneric ? 'type.dates.end_date'   : 'type.dates.arrival_date'));
+  document.getElementById('lblArrTime').textContent = t(isHotelType ? 'type.dates.checkout_time' : (isGeneric ? 'type.dates.end_time'   : 'type.dates.arrival_time'));
   // Hotel / generic: hide "To" field (not meaningful — single location)
   document.getElementById('fTo').closest('.form-row').style.display = (isHotelType || isGeneric) ? 'none' : '';
   // Ref/notes/arrival placeholders — swap away from flight-flavored examples for non-flight types
@@ -3704,12 +4043,13 @@ function pickType(btn, type) {
 }
 
 function openAddSeg() {
-  if (!currentTrip) { toast('Create a trip first'); return; }
+  // No trip selected (e.g. tapped from the home screen) is fine now — saving
+  // the segment auto-creates and auto-names a trip for it server-side.
   editingSegId = null;
-  document.getElementById('segModalTitle').textContent = 'Add segment';
-  document.getElementById('segSaveBtn').textContent    = 'Save segment';
+  document.getElementById('segModalTitle').textContent = t('seg.add_segment_title');
+  document.getElementById('segSaveBtn').textContent    = t('seg.save_segment');
   clearSegForm();
-  document.getElementById('fDepDate').value = isoToDisplay(currentTrip.start_date || '');
+  document.getElementById('fDepDate').value = isoToDisplay((currentTrip && currentTrip.start_date) || '');
   document.getElementById('fDepTz').value   = 'Europe/Zurich';
   document.getElementById('segOverlay').classList.add('open');
   // no auto-focus on mobile
@@ -3720,8 +4060,8 @@ function openEditSeg(id) {
   const seg = currentTrip.segments.find(s => s.id === id);
   if (!seg) return;
   editingSegId = id;
-  document.getElementById('segModalTitle').textContent = 'Edit segment';
-  document.getElementById('segSaveBtn').textContent    = 'Update segment';
+  document.getElementById('segModalTitle').textContent = t('seg.edit_segment_title');
+  document.getElementById('segSaveBtn').textContent    = t('seg.update_segment');
   const seg4enrich = (currentTrip?.segments||[]).find(s=>s.id===id);
   const enrichBtn = document.getElementById('editEnrichBtn');
   if (enrichBtn) enrichBtn.style.display = seg4enrich && ['flight','train','hotel'].includes(seg4enrich.type) ? 'inline-flex' : 'none';
@@ -3730,6 +4070,7 @@ function openEditSeg(id) {
     .find(b => (b.getAttribute('onclick')||'').includes(`'${seg.type}'`));
   pickType(typeBtn || null, seg.type);
   document.getElementById('fFrom').value    = seg.origin || '';
+  document.getElementById('fAddress').value  = seg.address || (seg.meta && seg.meta.address) || '';
   document.getElementById('fTo').value      = seg.destination || '';
   document.getElementById('fCarrier').value = seg.carrier || '';
   // For flights: split carrier "Swiss LX966" → airline + flight number
@@ -3748,7 +4089,7 @@ function openEditSeg(id) {
   document.getElementById('fNotes').value   = (seg.meta && seg.meta.notes) || '';
   document.getElementById('fConfirmed').checked = seg.confirmed;
   if (seg.type === 'hotel' && seg.meta) {
-    document.getElementById('fHotelAddress').value = seg.meta.address  || '';
+    // address now uses top-level fAddress field
     document.getElementById('fHotelPhone').value   = seg.meta.phone    || '';
     document.getElementById('fHotelRoom').value    = seg.meta.room_type|| '';
   }
@@ -3756,8 +4097,8 @@ function openEditSeg(id) {
 }
 
 function clearSegForm() {
-  ['fFrom','fTo','fCarrier','fAirline','fFlightNum','fDepDate','fDepTime','fArrDate','fArrTime','fDepTz','fRef','fNotes',
-   'fTaxiPhone','fTaxiDriver','fHotelAddress','fHotelPhone','fHotelRoom']
+  ['fFrom','fTo','fCarrier','fAirline','fFlightNum','fDepDate','fDepTime','fArrDate','fArrTime','fDepTz','fRef','fNotes','fAddress',
+   'fTaxiPhone','fTaxiDriver','fHotelPhone','fHotelRoom']
     .forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
   document.getElementById('taxiFields').style.display       = 'none';
   document.getElementById('hotelFields').style.display      = 'none';
@@ -3789,9 +4130,10 @@ async function saveSeg() {
   const arrTime = parseTime(document.getElementById('fArrTime').value) || '00:00';
   const notes   = document.getElementById('fNotes').value.trim();
   const body = {
-    trip_id:          currentTrip.id,
+    trip_id:          currentTrip ? currentTrip.id : null,
     type:             currentType,
     origin:           document.getElementById('fFrom').value.trim() || null,
+    address:          document.getElementById('fAddress').value.trim() || null,
     destination:      document.getElementById('fTo').value.trim() || null,
     carrier:          (() => {
       if (currentType === 'flight') {
@@ -3824,12 +4166,11 @@ async function saveSeg() {
         if (fn) m.flight_iata = fn;
       }
       if (currentType === 'hotel') {
-        const addr = document.getElementById('fHotelAddress').value.trim();
         const ph   = document.getElementById('fHotelPhone').value.trim();
         const room = document.getElementById('fHotelRoom').value.trim();
-        if (addr) m.address   = addr; else if (!addr && m.address) {} // keep existing
         if (ph)   m.phone     = ph;
         if (room) m.room_type = room;
+        delete m.address; // migrated to top-level field
       }
       return m;
     })(),
@@ -3842,9 +4183,19 @@ async function saveSeg() {
     const method = editingSegId ? 'PATCH' : 'POST';
     const r = await fetch(url, {method, headers:H, body:JSON.stringify(body)});
     if (!r.ok) { toast('Error saving [ERR04] — check console'); console.error('[ERR04]', await r.text()); return; }
+    const savedSeg = await r.json();
     closeSegModal();
-    await selectTrip(currentTrip);
-    toast(editingSegId ? 'Segment updated' : 'Segment added');
+    if (!currentTrip) {
+      // First segment with no trip selected — the backend auto-created and
+      // auto-named a trip for it. Load it up so the user lands right on it.
+      await loadTrips();
+      const newTrip = trips.find(tr => tr.id === savedSeg.trip_id) || {id: savedSeg.trip_id};
+      await selectTrip(newTrip);
+      toast('Trip created — segment added');
+    } else {
+      await selectTrip(currentTrip);
+      toast(editingSegId ? 'Segment updated' : 'Segment added');
+    }
    });
   });
 }
@@ -3964,17 +4315,23 @@ function parseDate(raw) {
 });
 
 // ── HELPERS ───────────────────────────────────────────────────
+// Date locale tag matching the active app language, so displayed dates
+// (e.g. "2 Oct" vs "2. Okt.") follow whatever language the UI is in
+// rather than always rendering in English regardless of LOCALE (i18n.js).
+function dateLocaleTag() {
+  return (typeof LOCALE !== 'undefined' && LOCALE === 'de') ? 'de-CH' : 'en-GB';
+}
 function fmt(d) {
   if (!d) return '';
-  return new Date(d+'T12:00:00').toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'});
+  return new Date(d+'T12:00:00').toLocaleDateString(dateLocaleTag(),{day:'numeric',month:'short',year:'numeric'});
 }
 function fmtShort(d) {
   if (!d) return '';
-  return new Date(d+'T12:00:00').toLocaleDateString('en-GB',{day:'numeric',month:'short'});
+  return new Date(d+'T12:00:00').toLocaleDateString(dateLocaleTag(),{day:'numeric',month:'short'});
 }
 function fmtDay(d) {
-  if (d==='unknown') return 'Date unknown';
-  return new Date(d+'T12:00:00').toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'long'});
+  if (d==='unknown') return t('common.date_unknown') !== 'common.date_unknown' ? t('common.date_unknown') : 'Date unknown';
+  return new Date(d+'T12:00:00').toLocaleDateString(dateLocaleTag(),{weekday:'long',day:'numeric',month:'long'});
 }
 function toast(msg) {
   const el = document.createElement('div');
@@ -4028,6 +4385,24 @@ function flightDuration(dep_at,arr_at,dep_tz,arr_tz){
 }
 
 // ── EDIT TRIP ─────────────────────────────────────────────
+let _etColorSlot = null;
+function renderEtColorPicker() {
+  const el = document.getElementById('etColorPicker');
+  if (!el) return;
+  const palette = (currentUser && currentUser.trip_color_palette) || TRIP_PALETTE_FALLBACK;
+  const swatches = Object.keys(palette).map(slot => {
+    const sel = _etColorSlot === slot ? ' sel' : '';
+    return `<button type="button" class="trip-color-swatch${sel}" style="background:${palette[slot]}"
+      onclick="pickEtColor('${slot}')" title="${(tripColorLabel(slot)||'').replace(/"/g,'&quot;')}" aria-label="${(tripColorLabel(slot)||'').replace(/"/g,'&quot;')}"></button>`;
+  }).join('');
+  const noneSel = !_etColorSlot ? ' sel' : '';
+  el.innerHTML = swatches + `<button type="button" class="trip-color-swatch trip-color-none${noneSel}"
+    onclick="pickEtColor(null)" title="${t('trip.color_none')}" aria-label="${t('trip.color_none')}">✕</button>`;
+}
+function pickEtColor(slot) {
+  _etColorSlot = slot;
+  renderEtColorPicker();
+}
 function openEditTrip() {
   if (!currentTrip) { toast('No trip selected'); return; }
   document.getElementById('etName').value     = currentTrip.name || '';
@@ -4036,12 +4411,140 @@ function openEditTrip() {
   document.getElementById('etEnd').value      = isoToDisplay(currentTrip.end_date || '');
   document.getElementById('etCurrency').value = currentTrip.home_currency || 'CHF';
   document.getElementById('etDesc').value     = currentTrip.description || '';
+  refreshCoverPreview();
+  _etColorSlot = currentTrip.color_slot || null;
+  renderEtColorPicker();
   document.getElementById('editTripOverlay').classList.add('open');
   // no auto-focus on mobile
 }
 
 function closeEditTripModal() {
   document.getElementById('editTripOverlay').classList.remove('open');
+}
+
+// ── Trip cover photo (hero banner background) ──────────────────────────
+// Lighten/darken a "#rrggbb" hex by mixing it toward white (amt>0) or
+// black (amt<0), amt in [-1,1]. Used to turn one trip-color hex into a
+// 2-stop gradient instead of a single flat swatch.
+function resetTripTheme() {
+  document.documentElement.style.removeProperty('--grad');
+  document.documentElement.style.removeProperty('--accent');
+  document.documentElement.style.removeProperty('--accent-shimmer');
+  document.body.classList.remove('has-trip-theme');
+  const hero = document.getElementById('tripHero');
+  if (hero) hero.style.boxShadow = '';
+}
+function hexToRgba(hex, alpha) {
+  const n = parseInt(hex.slice(1), 16);
+  const r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+  return `rgba(${r},${g},${b},${alpha})`;
+}
+function shadeHex(hex, amt) {
+  const n = parseInt(hex.slice(1), 16);
+  let r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+  const mix = (c) => Math.max(0, Math.min(255, Math.round(amt > 0 ? c + (255 - c) * amt : c + c * amt)));
+  return `#${[mix(r), mix(g), mix(b)].map(v => v.toString(16).padStart(2, '0')).join('')}`;
+}
+function applyTripHeroCover(trip) {
+  const hero = document.getElementById('tripHero');
+  if (!hero) return;
+  if (trip && trip.cover_image) {
+    hero.style.backgroundImage =
+      `linear-gradient(180deg, rgba(20,18,30,.18), rgba(20,18,30,.58)), url('${trip.cover_image}')`;
+    hero.style.backgroundSize = 'cover';
+    hero.style.backgroundPosition = 'center';
+    hero.classList.add('has-cover');
+  } else {
+    hero.style.backgroundImage = '';
+    hero.style.backgroundSize = '';
+    hero.style.backgroundPosition = '';
+    hero.classList.remove('has-cover');
+  }
+  // Trip color-coding: recolor the accent gradient (hero banner when there's
+  // no photo, plus every button/element that already reads var(--grad) /
+  // var(--accent)) to this trip's chosen color, and ring the hero so a
+  // photo-covered banner still shows its color at a glance. Scoped to
+  // <html> inline style so it only overrides the theme's own --grad/--accent
+  // while this trip is open, and cleanly reverts via removeProperty.
+  const root = document.documentElement;
+  const hex = trip ? tripColorHex(trip.color_slot) : null;
+  if (hex) {
+    root.style.setProperty('--grad', `linear-gradient(135deg, ${shadeHex(hex,.35)} 0%, ${hex} 55%, ${shadeHex(hex,-.2)} 100%)`);
+    root.style.setProperty('--accent', hex);
+    root.style.setProperty('--accent-shimmer', hexToRgba(hex, .22));
+    document.body.classList.add('has-trip-theme');
+    hero.style.boxShadow = `inset 0 0 0 3px ${hex}`;
+  } else {
+    root.style.removeProperty('--grad');
+    root.style.removeProperty('--accent');
+    root.style.removeProperty('--accent-shimmer');
+    document.body.classList.remove('has-trip-theme');
+    hero.style.boxShadow = '';
+  }
+}
+function refreshCoverPreview() {
+  const prev = document.getElementById('etCoverPreview');
+  const rmBtn = document.getElementById('etCoverRemoveBtn');
+  if (!prev) return;
+  if (currentTrip && currentTrip.cover_image) {
+    prev.style.backgroundImage = `url('${currentTrip.cover_image}')`;
+    if (rmBtn) rmBtn.style.display = 'inline-flex';
+  } else {
+    prev.style.backgroundImage = '';
+    if (rmBtn) rmBtn.style.display = 'none';
+  }
+}
+function triggerCoverUpload() {
+  document.getElementById('coverFileInput').click();
+}
+async function handleCoverFile(file) {
+  if (!file || !currentTrip) return;
+  const fd = new FormData();
+  fd.append('file', file);
+  try {
+    // No explicit Content-Type header here: the browser needs to set its own
+    // multipart boundary for FormData bodies. Sending the shared JSON `H`
+    // headers (Content-Type: application/json) here broke that, so the
+    // server never even saw the file field — same as PDF upload's fetch.
+    const r = await fetch(`${API}/api/trips/${currentTrip.id}/cover`, {
+      method: 'POST', credentials: 'include', body: fd,
+    });
+    if (!r.ok) {
+      let detail = '';
+      try {
+        const body = (await r.json()).detail;
+        if (typeof body === 'string') detail = body;
+        else if (Array.isArray(body)) detail = body.map(e => e.msg || JSON.stringify(e)).join('; ');
+        else if (body) detail = JSON.stringify(body);
+      } catch (e) {}
+      toast(detail ? `${t('trip.cover_upload_failed')}: ${detail}` : t('trip.cover_upload_failed'));
+      return;
+    }
+    const res = await r.json();
+    currentTrip.cover_image = res.cover_image;
+    const idx = trips.findIndex(tr => tr.id === currentTrip.id);
+    if (idx >= 0) trips[idx] = {...trips[idx], cover_image: res.cover_image};
+    refreshCoverPreview();
+    applyTripHeroCover(currentTrip);
+    toast(t('trip.cover_updated'));
+  } catch (e) {
+    toast(t('trip.cover_upload_failed'));
+  } finally {
+    document.getElementById('coverFileInput').value = '';
+  }
+}
+async function removeCoverPhoto() {
+  if (!currentTrip) return;
+  try {
+    await fetch(`${API}/api/trips/${currentTrip.id}/cover`, {
+      method: 'DELETE', credentials: 'include', headers: H,
+    });
+  } catch (e) {}
+  currentTrip.cover_image = null;
+  const idx = trips.findIndex(tr => tr.id === currentTrip.id);
+  if (idx >= 0) trips[idx] = {...trips[idx], cover_image: null};
+  refreshCoverPreview();
+  applyTripHeroCover(currentTrip);
 }
 
 async function updateTrip() {
@@ -4054,6 +4557,7 @@ async function updateTrip() {
     end_date:     parseDate(document.getElementById('etEnd').value) || null,
     home_currency:document.getElementById('etCurrency').value.trim() || 'CHF',
     description:  document.getElementById('etDesc').value.trim() || null,
+    color_slot:   _etColorSlot || null,
   };
   const r = await fetch(`${API}/api/trips/${currentTrip.id}`, {
     method:'PATCH', credentials:'include', headers:H, body:JSON.stringify(body)
@@ -4120,7 +4624,7 @@ async function enrichSeg(id, btn) {
           const phoneHtml = m.phone   ? `<div class="hotel-phone">📞 ${m.phone}</div>` : '';
           const addrHtml  = m.address ? `<div class="hotel-addr">📍 ${m.address}</div>`  : '';
           const starsLbl  = m.stars   ? '★'.repeat(Math.min(parseInt(m.stars)||0,5)) : '';
-          const nightsLbl = m.nights  ? m.nights+' nights' : '';
+          const nightsLbl = m.nights  ? tc('timeline.nights', m.nights) : '';
           main.querySelector('.seg-route').textContent = segData.carrier || segData.origin || '—';
           let datesEl = main.querySelector('.hotel-dates');
           if (!datesEl) {
@@ -4262,6 +4766,7 @@ async function editAssistSend() {
     if (u.departs_time)    document.getElementById('fDepTime').value = u.departs_time;
     if (u.arrives_date)    document.getElementById('fArrDate').value = u.arrives_date;
     if (u.arrives_time)    document.getElementById('fArrTime').value = u.arrives_time;
+    if (u.address)           document.getElementById('fAddress').value = u.address;
     if (u.confirmation_ref) document.getElementById('fRef').value   = u.confirmation_ref;
     if (u.notes != null)   document.getElementById('fNotes').value  = u.notes;
     if (u.confirmed != null) document.getElementById('fConfirmed').checked = !!u.confirmed;
@@ -4367,7 +4872,7 @@ function renderCal(calId) {
   const el  = document.getElementById(calId);
   const y   = s.year, m = s.month;
   const today = new Date().toISOString().slice(0,10);
-  const monthName = new Date(y, m, 1).toLocaleString('en-GB', {month:'long', year:'numeric'});
+  const monthName = new Date(y, m, 1).toLocaleString(dateLocaleTag(), {month:'long', year:'numeric'});
   const first = new Date(y, m, 1).getDay(); // 0=Sun
   const startDow = (first + 6) % 7; // Mon=0
   const daysInMonth = new Date(y, m+1, 0).getDate();
@@ -4468,24 +4973,26 @@ function initPlanner() {
 
 function openPlanner() {
   // Show planner in main area even when trips exist
-  document.getElementById('tripName').textContent = 'Plan a trip';
+  const petb = document.getElementById('editTripBtn'); if (petb) petb.style.display = 'none';
+  const pasb = document.getElementById('addSegBtn'); if (pasb) pasb.style.display = 'none';
+  document.getElementById('tripName').textContent = t('planner.title').replace(/^✦\s*/, '');
   document.getElementById('tripMeta').textContent = '';
   document.getElementById('statusBar').style.display = 'none';
   document.getElementById('timeline').innerHTML = `
     <div class="planner" id="plannerPanel">
       <div class="planner-header">
         <div>
-          <div class="planner-title">✦ Plan a trip</div>
-          <div class="planner-sub">Tell me where you want to go</div>
+          <div class="planner-title">${t('planner.title')}</div>
+          <div class="planner-sub">${t('planner.subtitle')}</div>
         </div>
       </div>
       <div class="planner-thread" id="plannerThread">
-        <div class="planner-msg bot">Hi! Where would you like to go? Tell me destination, dates, and I'll help build the whole itinerary.</div>
+        <div class="planner-msg bot">${t('planner.greeting')}</div>
       </div>
       <div class="planner-input-row">
-        <input class="form-input" id="plannerInput" placeholder="e.g. Berlin 3–7 June, flying Swiss from Zurich…"
+        <input class="form-input" id="plannerInput" placeholder="${t('planner.input_placeholder')}"
           onkeydown="if(event.key==='Enter')plannerSend()" style="font-size:13px">
-        <button class="btn btn-primary" onclick="plannerSend()">Send</button>
+        <button class="btn btn-primary" onclick="plannerSend()">${t('common.send')}</button>
       </div>
     </div>`;
   initPlanner();
@@ -4725,28 +5232,7 @@ function detectConnectionSearch(text) {
   return keywords.some(k => lower.includes(k));
 }
 
-// boot() reaches into #authScreen/#authReset etc., which are defined further
-// down this same document — this plain inline <script> runs synchronously as
-// the parser reaches it, so those elements don't exist in the DOM yet. The
-// ordinary login path gets away with it by accident (it awaits /api/auth/me
-// first, which yields back to the parser long enough for the rest of the
-// page to finish parsing), but the reset-password and register paths touch
-// the DOM synchronously with no await first and crash immediately — on
-// every browser, every time. Deferring the call until the DOM is actually
-// ready fixes all paths without having to reorder the page.
-if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
-else boot();
-
-// iOS/WebKit sometimes restores a page from the back-forward cache (bfcache)
-// instead of doing a fresh navigation — e.g. tapping a reset-password link
-// from Mail/Spark when traveldex.ch is already open in the background can
-// silently restore the previously-rendered (already-logged-in) page instead
-// of loading the new URL. pageshow with event.persisted=true is the signal
-// that happened; re-running boot() re-checks the current URL for a reset
-// token and re-renders accordingly instead of leaving the stale page up.
-window.addEventListener('pageshow', (e) => {
-  if (e.persisted) boot();
-});
+boot();
 
 // ── DATE GUARDRAIL ────────────────────────────────────────────
 let _guardrailCallback = null;
@@ -4873,8 +5359,8 @@ function checkOverlapGuardrail(type, departsAt, arrivesAt, excludeId, onProceed)
   const fmtT = iso => iso ? iso.slice(11,16) : '?';
   const lines = conflicts.map(c => {
     const cfg = typeCfg(c.type);
-    const what = c.carrier || c.origin || cfg.label;
-    return `• ${cfg.icon} ${cfg.label} — ${what} at ${fmtT(c.departs_at)}`;
+    const what = c.carrier || c.origin || t(cfg.label);
+    return `• ${cfg.icon} ${t(cfg.label)} — ${what} at ${fmtT(c.departs_at)}`;
   }).join('\n');
 
   document.getElementById('guardrailTitle').textContent = '⚠ Possible double-booking';
@@ -4902,20 +5388,20 @@ function checkOverlapGuardrail(type, departsAt, arrivesAt, excludeId, onProceed)
     <!-- LOGIN -->
     <div id="authLogin">
       <form id="loginFormEl" onsubmit="doLogin(event);return false;" autocomplete="on">
-      <div class="auth-title">Sign in</div>
-      <div class="auth-field"><label>Email</label>
+      <div class="auth-title" data-i18n="auth.signin">Sign in</div>
+      <div class="auth-field"><label data-i18n="auth.email">Email</label>
         <input type="email" id="loginEmail" name="email" autocomplete="username" placeholder="you@example.com">
       </div>
-      <div class="auth-field"><label>Password</label>
+      <div class="auth-field"><label data-i18n="auth.password">Password</label>
         <input type="password" id="loginPassword" name="password" autocomplete="current-password" placeholder="••••••••">
       </div>
-      <button class="auth-btn" type="submit" id="loginBtn">Sign in</button>
+      <button class="auth-btn" type="submit" id="loginBtn" data-i18n="auth.signin">Sign in</button>
       <div class="auth-error" id="loginError"></div>
       <hr class="auth-divider">
       <div class="auth-switch">
-        <a onclick="showForgot()">Forgot password?</a>
+        <a onclick="showForgot()" data-i18n="auth.forgot_password">Forgot password?</a>
         &nbsp;·&nbsp;
-        <a onclick="showRegister()">Create account</a>
+        <a onclick="showRegister()" data-i18n="auth.create_account">Create account</a>
       </div>
       </form>
     </div>
@@ -4923,49 +5409,49 @@ function checkOverlapGuardrail(type, departsAt, arrivesAt, excludeId, onProceed)
     <!-- REGISTER -->
     <div id="authRegister" style="display:none">
       <form id="registerFormEl" onsubmit="doRegister(event);return false;" autocomplete="on">
-      <div class="auth-title">Create account</div>
-      <div class="auth-field"><label>Email</label>
+      <div class="auth-title" data-i18n="auth.create_account">Create account</div>
+      <div class="auth-field"><label data-i18n="auth.email">Email</label>
         <input type="email" id="regEmail" name="email" autocomplete="username" placeholder="you@example.com">
       </div>
-      <div class="auth-field"><label>Password</label>
+      <div class="auth-field"><label data-i18n="auth.password">Password</label>
         <input type="password" id="regPassword" name="new-password" autocomplete="new-password" placeholder="Min 8 characters">
       </div>
-      <button class="auth-btn" type="submit" id="registerBtn">Create account</button>
+      <button class="auth-btn" type="submit" id="registerBtn" data-i18n="auth.create_account">Create account</button>
       <div class="auth-error" id="registerError"></div>
       <div class="auth-success" id="registerSuccess"></div>
       <hr class="auth-divider">
-      <div class="auth-switch">Already have an account? <a onclick="showLogin()">Sign in</a></div>
+      <div class="auth-switch"><span data-i18n="auth.already_have_account">Already have an account?</span> <a onclick="showLogin()" data-i18n="auth.signin">Sign in</a></div>
       </form>
     </div>
 
     <!-- FORGOT PASSWORD -->
     <div id="authForgot" style="display:none">
       <form id="forgotFormEl" onsubmit="doForgot(event);return false;" autocomplete="on">
-      <div class="auth-title">Reset password</div>
-      <div class="auth-field"><label>Email</label>
+      <div class="auth-title" data-i18n="auth.reset_password_title">Reset password</div>
+      <div class="auth-field"><label data-i18n="auth.email">Email</label>
         <input type="email" id="forgotEmail" name="email" autocomplete="username" placeholder="you@example.com">
       </div>
-      <button class="auth-btn" type="submit" id="forgotBtn">Send reset link</button>
+      <button class="auth-btn" type="submit" id="forgotBtn" data-i18n="auth.send_reset_link">Send reset link</button>
       <div class="auth-error" id="forgotError"></div>
       <div class="auth-success" id="forgotSuccess"></div>
       <hr class="auth-divider">
-      <div class="auth-switch"><a onclick="showLogin()">← Back to sign in</a></div>
+      <div class="auth-switch"><a onclick="showLogin()" data-i18n="auth.back_to_signin">← Back to sign in</a></div>
       </form>
     </div>
 
     <!-- RESET PASSWORD (shown when ?token= in URL) -->
     <div id="authReset" style="display:none">
       <form id="resetFormEl" onsubmit="doReset(event);return false;" autocomplete="on">
-      <div class="auth-title">Set new password</div>
+      <div class="auth-title" data-i18n="auth.set_new_password">Set new password</div>
       <div class="auth-success" id="resetForEmail" style="margin-bottom:10px"></div>
       <input type="email" id="resetEmail" name="email" autocomplete="username" style="position:absolute;width:1px;height:1px;opacity:0;pointer-events:none" tabindex="-1" readonly>
-      <div class="auth-field"><label>New password</label>
+      <div class="auth-field"><label data-i18n="auth.new_password">New password</label>
         <input type="password" id="resetPassword" name="new-password" autocomplete="new-password" placeholder="Min 8 characters">
       </div>
-      <div class="auth-field"><label>Confirm password</label>
+      <div class="auth-field"><label data-i18n="auth.confirm_password">Confirm password</label>
         <input type="password" id="resetPassword2" name="new-password2" autocomplete="new-password" placeholder="Repeat password">
       </div>
-      <button class="auth-btn" type="submit" id="resetBtn">Set new password</button>
+      <button class="auth-btn" type="submit" id="resetBtn" data-i18n="auth.set_new_password">Set new password</button>
       <div class="auth-error" id="resetError"></div>
       <div class="auth-success" id="resetSuccess"></div>
       </form>
@@ -4993,37 +5479,37 @@ document.addEventListener('DOMContentLoaded', () => {
   <div class="feedback-sheet" id="feedbackSheet">
     <div class="feedback-handle"></div>
     <div id="feedbackForm">
-      <div class="feedback-title">Send feedback</div>
+      <div class="feedback-title" data-i18n="feedback.title">Send feedback</div>
       <div class="feedback-type-toggle">
-        <button id="fbTypeBug" class="active" onclick="setFeedbackType('bug')">🐛 Bug report</button>
-        <button id="fbTypeFeature" onclick="setFeedbackType('feature')">✨ Feature request</button>
+        <button id="fbTypeBug" class="active" onclick="setFeedbackType('bug')" data-i18n="feedback.bug_report">🐛 Bug report</button>
+        <button id="fbTypeFeature" onclick="setFeedbackType('feature')" data-i18n="feedback.feature_request">✨ Feature request</button>
       </div>
       <div class="feedback-field">
-        <label>Title</label>
-        <input type="text" id="fbTitle" placeholder="Brief summary…" maxlength="120">
+        <label data-i18n="feedback.field_title">Title</label>
+        <input type="text" id="fbTitle" placeholder="Brief summary…" maxlength="120" data-i18n-placeholder="feedback.title_placeholder">
       </div>
       <div class="feedback-field">
-        <label>Description</label>
-        <textarea id="fbDesc" rows="4" placeholder="What happened? What did you expect?"></textarea>
+        <label data-i18n="feedback.field_description">Description</label>
+        <textarea id="fbDesc" rows="4" placeholder="What happened? What did you expect?" data-i18n-placeholder="feedback.description_placeholder"></textarea>
       </div>
       <div class="feedback-field">
-        <label class="feedback-ss-label">Screenshot <span style="font-weight:400;text-transform:none">(optional)</span></label>
+        <label class="feedback-ss-label"><span data-i18n="feedback.screenshot">Screenshot</span> <span style="font-weight:400;text-transform:none" data-i18n="feedback.optional">(optional)</span></label>
         <div class="feedback-ss-row">
-          <button class="feedback-ss-btn" onclick="document.getElementById('fbScreenshot').click()">Attach image</button>
-          <span class="feedback-ss-name" id="fbSsName">No file chosen</span>
+          <button class="feedback-ss-btn" onclick="document.getElementById('fbScreenshot').click()" data-i18n="feedback.attach_image">Attach image</button>
+          <span class="feedback-ss-name" id="fbSsName" data-i18n="feedback.no_file_chosen">No file chosen</span>
           <input type="file" id="fbScreenshot" accept="image/*" style="display:none" onchange="fbScreenshotChanged(this)">
         </div>
       </div>
       <div id="fbError" style="font-size:12px;color:#c0522a;min-height:16px;margin-top:4px"></div>
       <div class="feedback-actions">
-        <button class="feedback-actions feedback-cancel" onclick="closeFeedback()">Cancel</button>
-        <button class="feedback-actions feedback-submit" id="fbSubmitBtn" onclick="submitFeedback()">Send</button>
+        <button class="feedback-actions feedback-cancel" onclick="closeFeedback()" data-i18n="common.cancel">Cancel</button>
+        <button class="feedback-actions feedback-submit" id="fbSubmitBtn" onclick="submitFeedback()" data-i18n="common.send">Send</button>
       </div>
     </div>
     <div class="feedback-success hidden" id="feedbackSuccess">
       <div style="font-size:32px;margin-bottom:12px">✓</div>
-      <div style="font-family:var(--serif);font-size:18px;color:var(--ink);margin-bottom:8px">Thanks!</div>
-      <div style="font-size:14px;color:var(--ink3);margin-bottom:10px">Your feedback has been sent.</div>
+      <div style="font-family:var(--serif);font-size:18px;color:var(--ink);margin-bottom:8px" data-i18n="feedback.thanks">Thanks!</div>
+      <div style="font-size:14px;color:var(--ink3);margin-bottom:10px" data-i18n="feedback.sent_confirmation">Your feedback has been sent.</div>
       <div id="fbShortId" style="font-size:12px;font-weight:700;letter-spacing:.08em;color:var(--accent);background:var(--paper2);padding:5px 14px;border-radius:20px;display:inline-block"></div>
     </div>
   </div>

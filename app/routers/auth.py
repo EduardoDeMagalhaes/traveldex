@@ -9,6 +9,7 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from sqlalchemy.orm import Session
 from pydantic import BaseModel, EmailStr
 from datetime import datetime, timezone, timedelta
+from typing import Optional
 import uuid, bcrypt, os
 
 from app.database import get_db
@@ -21,6 +22,37 @@ router = APIRouter(prefix="/api/auth", tags=["auth"])
 FRONTEND_URL = os.getenv("FRONTEND_URL", "https://test.traveldex.emdm.ch")
 FROM_EMAIL   = os.getenv("FROM_EMAIL", "trip.helper@emdm.ch")
 TOKEN_EXPIRY_HOURS = 24
+SUPPORTED_LANGUAGES = ("en", "de")  # also used by ProfileUpdate below
+
+# ── Trip color-coding ──────────────────────────────────────────────────────────
+# Fixed palette (hex is not user-editable — only the label attached to each
+# slot is, e.g. slot "1" renamed to "Business trip"). Keep in sync with
+# TRIP_PALETTE in static/index.html.
+TRIP_COLOR_PALETTE = {
+    "1": "#2563eb",  # blue
+    "2": "#16a34a",  # green
+    "3": "#db2777",  # rose
+    "4": "#f59e0b",  # amber
+    "5": "#7c3aed",  # violet
+}
+TRIP_COLOR_DEFAULT_LABELS = {
+    "1": "Business",
+    "2": "Family",
+    "3": "Friends",
+    "4": "Solo",
+    "5": "Other",
+}
+
+def _trip_color_labels(row) -> dict:
+    import json as _json
+    raw = row["trip_color_labels"] if row and "trip_color_labels" in row.keys() else None
+    labels = dict(TRIP_COLOR_DEFAULT_LABELS)
+    if raw:
+        try:
+            labels.update({k: v for k, v in _json.loads(raw).items() if k in TRIP_COLOR_PALETTE})
+        except Exception:
+            pass
+    return labels
 
 
 # ── helpers ────────────────────────────────────────────────────────────────────
@@ -44,6 +76,7 @@ def create_token(db: Session, user_id: str, token_type: str) -> str:
 class RegisterRequest(BaseModel):
     email: EmailStr
     password: str
+    language: Optional[str] = None  # "en" | "de" — browser-detected locale at signup
 
 
 # ── routes ─────────────────────────────────────────────────────────────────────
@@ -75,20 +108,21 @@ async def register(body: RegisterRequest, db: Session = Depends(get_db)):
     now = datetime.now(timezone.utc).isoformat()
     user_id = str(uuid.uuid4())
     pw_hash = bcrypt.hashpw(body.password.encode(), bcrypt.gensalt()).decode()
+    lang = body.language if body.language in SUPPORTED_LANGUAGES else "en"
 
     import random as _random
     _default_avatar = f"/avatars/defaults/{_random.choice(AVATAR_DEFAULTS)}.svg"
 
-    db.execute(text("""INSERT INTO users (id, username, email, password_hash, is_verified, is_admin, avatar_url, created_at, updated_at)
-           VALUES (:id, :username, :email, :pw, 0, 0, :avatar_url, :now, :now)"""),
+    db.execute(text("""INSERT INTO users (id, username, email, password_hash, is_verified, is_admin, avatar_url, language, created_at, updated_at)
+           VALUES (:id, :username, :email, :pw, 0, 0, :avatar_url, :language, :now, :now)"""),
         {"id": user_id, "username": username, "email": body.email, "pw": pw_hash,
-         "avatar_url": _default_avatar, "now": now}
+         "avatar_url": _default_avatar, "language": lang, "now": now}
     )
     db.commit()
 
     # Send verification email
     token = create_token(db, user_id, "verify")
-    send_verification_email(body.email, username, token)
+    send_verification_email(body.email, username, token, lang=lang)
     log_event(db, "register", target_email=body.email)
 
     return {"ok": True, "message": "Account created — check your email to confirm."}
@@ -141,7 +175,6 @@ border-radius:8px;text-decoration:none;font-weight:bold}}</style></head>
 # ── LOGIN / LOGOUT / ME ────────────────────────────────────────────────────────
 
 from fastapi import Response, Cookie
-from typing import Optional
 
 SESSION_SECRET   = os.getenv("SESSION_SECRET", "changeme")
 COOKIE_NAME      = "wp_session"
@@ -169,7 +202,7 @@ class LoginRequest(BaseModel):
 @router.post("/login")
 async def login(body: LoginRequest, response: Response, db: Session = Depends(get_db)):
     row = db.execute(
-        text("SELECT id, username, email, password_hash, is_verified, is_admin, is_disabled FROM users WHERE email=:email"),
+        text("SELECT id, username, email, password_hash, is_verified, is_admin, is_disabled, has_seen_welcome FROM users WHERE email=:email"),
         {"email": body.email}
     ).mappings().fetchone()
 
@@ -209,7 +242,8 @@ async def login(body: LoginRequest, response: Response, db: Session = Depends(ge
             "id": row["id"],
             "username": row["username"],
             "email": row["email"],
-            "is_admin": bool(row["is_admin"])
+            "is_admin": bool(row["is_admin"]),
+            "has_seen_welcome": bool(row["has_seen_welcome"])
         }
     }
 
@@ -230,21 +264,38 @@ async def me(request: Request, db: Session = Depends(get_db)):
         raise HTTPException(401, "Session expired")
 
     row = db.execute(
-        text("SELECT id, username, email, is_admin, home_city, home_airports, avatar_url FROM users WHERE id=:id"),
+        text("SELECT id, username, email, is_admin, home_city, home_airports, avatar_url, has_seen_welcome, language, trip_color_labels FROM users WHERE id=:id"),
         {"id": user_id}
     ).mappings().fetchone()
     if not row:
         raise HTTPException(401, "User not found")
 
     return {
-        "id":            row["id"],
-        "username":      row["username"],
-        "email":         row["email"],
-        "is_admin":      bool(row["is_admin"]),
-        "home_city":     row["home_city"] or "",
-        "home_airports": row["home_airports"] or "",
-        "avatar_url":    row["avatar_url"] or "",
+        "id":               row["id"],
+        "username":         row["username"],
+        "email":            row["email"],
+        "is_admin":         bool(row["is_admin"]),
+        "home_city":        row["home_city"] or "",
+        "home_airports":    row["home_airports"] or "",
+        "avatar_url":       row["avatar_url"] or "",
+        "has_seen_welcome": bool(row["has_seen_welcome"]),
+        "language":         row["language"] or "en",
+        "trip_color_palette": TRIP_COLOR_PALETTE,
+        "trip_color_labels":  _trip_color_labels(row),
     }
+
+
+@router.post("/welcome-seen")
+async def mark_welcome_seen(request: Request, db: Session = Depends(get_db)):
+    token = request.cookies.get(COOKIE_NAME)
+    if not token:
+        raise HTTPException(401, "Not authenticated")
+    user_id = decode_session(token)
+    if not user_id:
+        raise HTTPException(401, "Session expired")
+    db.execute(text("UPDATE users SET has_seen_welcome=1 WHERE id=:id"), {"id": user_id})
+    db.commit()
+    return {"ok": True}
 
 
 
@@ -252,6 +303,7 @@ async def me(request: Request, db: Session = Depends(get_db)):
 class ProfileUpdate(BaseModel):
     home_city:     Optional[str] = None
     home_airports: Optional[str] = None  # comma-separated IATAs, max 3
+    language:      Optional[str] = None  # "en" | "de"
 
 @router.patch("/profile")
 async def update_profile(body: ProfileUpdate, request: Request, db: Session = Depends(get_db)):
@@ -275,6 +327,10 @@ async def update_profile(body: ProfileUpdate, request: Request, db: Session = De
         updates["home_city"] = body.home_city.strip()
     if body.home_airports is not None:
         updates["home_airports"] = airports_clean
+    if body.language is not None:
+        if body.language not in SUPPORTED_LANGUAGES:
+            raise HTTPException(400, f"Unsupported language: {body.language}")
+        updates["language"] = body.language
 
     if updates:
         set_clause = ", ".join(f"{k}=:{k}" for k in updates)
@@ -284,7 +340,7 @@ async def update_profile(body: ProfileUpdate, request: Request, db: Session = De
         db.commit()
 
     row = db.execute(
-        text("SELECT id, username, email, is_admin, home_city, home_airports, avatar_url FROM users WHERE id=:id"),
+        text("SELECT id, username, email, is_admin, home_city, home_airports, avatar_url, language FROM users WHERE id=:id"),
         {"id": user_id}
     ).mappings().fetchone()
     return {
@@ -295,6 +351,7 @@ async def update_profile(body: ProfileUpdate, request: Request, db: Session = De
         "home_city":     row["home_city"] or "",
         "home_airports": row["home_airports"] or "",
         "avatar_url":    row["avatar_url"] or "",
+        "language":      row["language"] or "en",
     }
 
 # ── FORGOT / RESET PASSWORD ────────────────────────────────────────────────────
@@ -304,7 +361,7 @@ RESET_EXPIRY_HOURS = 1
 async def forgot_password(body: ForgotRequest, db: Session = Depends(get_db)):
     # Always return same response to avoid user enumeration
     row = db.execute(
-        text("SELECT id, username, email FROM users WHERE email=:email AND is_verified=1"),
+        text("SELECT id, username, email, language FROM users WHERE email=:email AND is_verified=1"),
         {"email": body.email}
     ).mappings().fetchone()
 
@@ -324,7 +381,7 @@ async def forgot_password(body: ForgotRequest, db: Session = Depends(get_db)):
             {"exp": expires, "tok": token}
         )
         db.commit()
-        send_reset_email(row["email"], row["username"], token)
+        send_reset_email(row["email"], row["username"], token, lang=row["language"] or "en")
         log_event(db, "password_reset_requested", target_email=row["email"])
 
     return {"ok": True, "message": "If that email is registered, a reset link has been sent."}
@@ -388,7 +445,7 @@ async def upload_avatar(
     db: Session = Depends(get_db),
 ):
     import io, random, os as _os
-    from PIL import Image as _Image
+    from PIL import Image as _Image, ImageOps as _ImageOps
 
     token = request.cookies.get(COOKIE_NAME)
     if not token: raise HTTPException(401, "Not authenticated")
@@ -408,7 +465,8 @@ async def upload_avatar(
         if len(data) > 5 * 1024 * 1024:
             raise HTTPException(413, "Image too large — maximum 5 MB")
         try:
-            img = _Image.open(io.BytesIO(data)).convert("RGB")
+            img = _Image.open(io.BytesIO(data))
+            img = _ImageOps.exif_transpose(img).convert("RGB")  # respect iPhone EXIF rotation
             w, h = img.size
             m = min(w, h)
             left = (w - m) // 2; top = (h - m) // 2
@@ -459,3 +517,31 @@ async def pick_default_avatar(body: AvatarPickRequest, request: Request, db: Ses
                {"url": avatar_url, "now": now, "id": user_id})
     db.commit()
     return {"ok": True, "avatar_url": avatar_url}
+
+
+class TripColorLabelsUpdate(BaseModel):
+    labels: dict[str, str]
+
+@router.patch("/trip-colors")
+async def update_trip_color_labels(body: TripColorLabelsUpdate, request: Request, db: Session = Depends(get_db)):
+    """Rename the 5 fixed color slots (e.g. slot "2" -> "Family trip"). The
+    hex colors themselves are fixed (TRIP_COLOR_PALETTE) — only the label
+    each user attaches to a slot is customizable, so everyone sees the same
+    color for "their" business trips but can call it whatever they like."""
+    import json as _json
+    token = request.cookies.get(COOKIE_NAME)
+    if not token:
+        raise HTTPException(401, "Not authenticated")
+    user_id = decode_session(token)
+    if not user_id:
+        raise HTTPException(401, "Session expired")
+
+    labels = {k: (v or "").strip()[:30] for k, v in body.labels.items() if k in TRIP_COLOR_PALETTE and (v or "").strip()}
+    merged = dict(TRIP_COLOR_DEFAULT_LABELS)
+    merged.update(labels)
+
+    now = datetime.now(timezone.utc).isoformat()
+    db.execute(text("UPDATE users SET trip_color_labels=:v, updated_at=:now WHERE id=:id"),
+               {"v": _json.dumps(merged), "now": now, "id": user_id})
+    db.commit()
+    return {"trip_color_palette": TRIP_COLOR_PALETTE, "trip_color_labels": merged}
