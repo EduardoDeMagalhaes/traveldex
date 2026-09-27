@@ -44,6 +44,9 @@ def _run_migrations():
         if "trip_color_labels" not in cols and cols:
             conn.execute(text("ALTER TABLE users ADD COLUMN trip_color_labels TEXT"))
             conn.commit()
+        if "language" not in cols and cols:
+            conn.execute(text("ALTER TABLE users ADD COLUMN language TEXT NOT NULL DEFAULT 'en'"))
+            conn.commit()
     # trips table migrations
     trip_cols = [c["name"] for c in inspect(engine).get_columns("trips")] if inspect(engine).has_table("trips") else []
     if "calendar_token" not in trip_cols and trip_cols:
@@ -58,6 +61,19 @@ def _run_migrations():
         with engine.connect() as conn:
             conn.execute(text("ALTER TABLE trips ADD COLUMN color_slot TEXT"))
             conn.commit()
+    # translations: not an ORM model (raw-SQL cache table for
+    # services/translation.py), so Base.metadata.create_all() never creates
+    # it — must be migrated explicitly like everything above.
+    with engine.connect() as conn:
+        conn.execute(text('''CREATE TABLE IF NOT EXISTS translations (
+            source_hash TEXT NOT NULL,
+            target_lang TEXT NOT NULL,
+            source_text TEXT NOT NULL,
+            text TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            PRIMARY KEY (source_hash, target_lang)
+        )'''))
+        conn.commit()
 
 _run_migrations()
 logger.info("DB migrations complete")
