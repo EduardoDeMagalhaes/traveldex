@@ -74,6 +74,13 @@ def _run_migrations():
             PRIMARY KEY (source_hash, target_lang)
         )'''))
         conn.commit()
+    # segments.address: same story as users.language — hand-ALTERed on test
+    # long ago, never captured here.
+    seg_cols = [c["name"] for c in inspect(engine).get_columns("segments")] if inspect(engine).has_table("segments") else []
+    if "address" not in seg_cols and seg_cols:
+        with engine.connect() as conn:
+            conn.execute(text("ALTER TABLE segments ADD COLUMN address TEXT"))
+            conn.commit()
 
 _run_migrations()
 logger.info("DB migrations complete")
