@@ -221,6 +221,81 @@ EMAIL_STRINGS = {
 _STATIC_LOCALES_DIR = os.path.join(os.path.dirname(__file__), "..", "..", "static", "locales")
 _shared_ui_strings_cache = {}
 
+
+# ── duplicate-booking reply strings ───────────────────────────────────────────
+EMAIL_STRINGS["en"].update({
+    "ingest.dup_heading":  "Already in your itinerary",
+    "ingest.dup_body1":    "These bookings were already in Traveldex, so nothing was added twice.",
+    "ingest.dup_body2":    "Any new details from this message were merged into the existing entries.",
+    "ingest.dup_text":     "These bookings were already in Traveldex, so nothing was added twice. Any new details were merged into the existing entries.\n\nOpen your itinerary: {app_url}\n\n— Traveldex",
+    "ingest.dup_footnote": "You're receiving this because you sent a travel confirmation to Traveldex.",
+})
+EMAIL_STRINGS["de"].update({
+    "ingest.dup_heading":  "Bereits in Ihrem Reiseprogramm",
+    "ingest.dup_body1":    "Diese Buchungen waren bereits in Traveldex, daher wurde nichts doppelt hinzugefügt.",
+    "ingest.dup_body2":    "Neue Details aus dieser Nachricht wurden in die bestehenden Einträge übernommen.",
+    "ingest.dup_text":     "Diese Buchungen waren bereits in Traveldex, daher wurde nichts doppelt hinzugefügt. Neue Details wurden in die bestehenden Einträge übernommen.\n\nReiseprogramm öffnen: {app_url}\n\n— Traveldex",
+    "ingest.dup_footnote": "Sie erhalten diese Nachricht, weil Sie eine Reisebestätigung an Traveldex gesendet haben.",
+})
+
+
+# ── "details still missing" note strings ──────────────────────────────────────
+EMAIL_STRINGS["en"].update({
+    "ingest.poor_heading": "Some details are still missing",
+    "ingest.poor_body": "We couldn't find everything Traveldex normally shows for the entries below. When the airline, hotel or operator sends more information (tickets, confirmation, check-in details), forward that email to this address too. Traveldex will complete the existing entries and won't add anything twice.",
+    "ingest.poor_text": "Some details are still missing for: {items}. When more information arrives (tickets, confirmation, check-in details), forward that email here too. Traveldex will complete the existing entries and won't add anything twice.",
+    "ingest.poor_field.origin": "from / location",
+    "ingest.poor_field.destination": "to / check-out",
+    "ingest.poor_field.departs_time": "departure time",
+    "ingest.poor_field.departs_at": "date",
+    "ingest.poor_field.arrives_at": "arrival time",
+    "ingest.poor_field.carrier": "carrier / flight number",
+    "ingest.poor_field.confirmation_ref": "booking reference",
+})
+EMAIL_STRINGS["de"].update({
+    "ingest.poor_heading": "Einige Details fehlen noch",
+    "ingest.poor_body": "Für die folgenden Einträge konnten wir nicht alles finden, was Traveldex normalerweise anzeigt. Sobald die Fluggesellschaft, das Hotel oder der Anbieter weitere Informationen schickt (Tickets, Bestätigung, Check-in-Details), leiten Sie diese E-Mail ebenfalls an diese Adresse weiter. Traveldex ergänzt die bestehenden Einträge und fügt nichts doppelt hinzu.",
+    "ingest.poor_text": "Einige Details fehlen noch bei: {items}. Sobald weitere Informationen eintreffen (Tickets, Bestätigung, Check-in-Details), leiten Sie die E-Mail ebenfalls hierher weiter. Traveldex ergänzt die bestehenden Einträge und fügt nichts doppelt hinzu.",
+    "ingest.poor_field.origin": "Von / Ort",
+    "ingest.poor_field.destination": "Nach / Check-out",
+    "ingest.poor_field.departs_time": "Abflugzeit",
+    "ingest.poor_field.departs_at": "Datum",
+    "ingest.poor_field.arrives_at": "Ankunftszeit",
+    "ingest.poor_field.carrier": "Airline / Flugnummer",
+    "ingest.poor_field.confirmation_ref": "Buchungsreferenz",
+})
+
+# Fields each segment type is expected to have to meet the app's standard.
+_EXPECTED_FIELDS = {
+    "flight": ["origin", "destination", "departs_time", "arrives_at", "carrier", "confirmation_ref"],
+    "train":  ["origin", "destination", "departs_time", "arrives_at", "confirmation_ref"],
+    "hotel":  ["origin", "departs_at", "destination", "confirmation_ref"],
+    "car":    ["origin", "destination", "departs_time"],
+    "taxi":   ["origin", "destination", "departs_time"],
+}
+_DEFAULT_EXPECTED = ["departs_at", "origin"]
+
+def _poor_segments(segs, lang="en"):
+    """[(label, [missing field names])] for segments missing 2+ expected fields."""
+    out = []
+    for s in (segs or []):
+        t = (s.get("type") or "other").lower()
+        miss = []
+        for f in _EXPECTED_FIELDS.get(t, _DEFAULT_EXPECTED):
+            if f == "departs_time":
+                d = str(s.get("departs_at") or "")
+                ok = "T" in d and not d.split("T", 1)[1].startswith("00:00")
+            elif f == "origin":
+                ok = bool(s.get("origin") or s.get("address"))
+            else:
+                ok = bool(s.get(f))
+            if not ok:
+                miss.append(_t(lang, "ingest.poor_field." + f))
+        if len(miss) >= 2:
+            route = " → ".join(x for x in (s.get("origin"), s.get("destination")) if x and t != "hotel") or (s.get("origin") or s.get("carrier") or "")
+            out.append((f"{t.capitalize()} {route}".strip(), miss))
+    return out
+
 def _shared_ui_strings(lang: str) -> dict:
     """The app's own locale JSON (static/locales/{lang}.json), used as a
     shared-terminology fallback: a term already translated for the UI
@@ -513,7 +588,8 @@ def send_assignment_email(to: str, subject: str, segments_data: list, trips_and_
 
 def send_ingest_reply(to: str, status: str, subject: str,
                       segments_data: list = None, trip_name: str = None,
-                      error: str = None, trip_created: bool = False, lang: str = "en"):
+                      error: str = None, trip_created: bool = False, lang: str = "en",
+                      check_segments: list = None):
     """Reply to sender summarising what Traveldex did with their forwarded email."""
     lang = _norm_lang(lang)
     app_url = FRONTEND_URL
@@ -560,6 +636,28 @@ def send_ingest_reply(to: str, status: str, subject: str,
         )
         footnote = _t(lang, "ingest.ok_footnote")
 
+    elif status == "duplicate":
+        heading = _t(lang, "ingest.dup_heading")
+        trip_line = (
+            f'<p style="margin:0 0 20px;font-size:13px;color:#5c7891;">'
+            f'{_t(lang, "ingest.ok_trip_label")} <strong style="color:#3d5872">{trip_name}</strong></p>'
+        ) if trip_name else ""
+        seg_rows = "".join(
+            '<li style="padding:6px 0;border-bottom:1px solid #d8ecf9;font-size:14px;color:#3d5872;">'
+            + _fmt_segment_row(s) + "</li>"
+            for s in (segments_data or [])
+        )
+        body_html = (
+            '<p style="margin:0 0 12px;font-size:15px;color:#3d5872;line-height:1.7;">'
+            + _t(lang, "ingest.dup_body1") + "</p>"
+            '<p style="margin:0 0 16px;font-size:15px;color:#3d5872;line-height:1.7;">'
+            + _t(lang, "ingest.dup_body2") + "</p>"
+            + trip_line
+            + '<ul style="margin:0 0 8px;padding:0;list-style:none;">' + seg_rows + "</ul>"
+        )
+        plain = _t(lang, "ingest.dup_text", app_url=app_url)
+        footnote = _t(lang, "ingest.dup_footnote")
+
     elif status == "no_segments":
         heading = _t(lang, "ingest.no_segments_heading")
         body_html = (
@@ -599,6 +697,23 @@ def send_ingest_reply(to: str, status: str, subject: str,
         plain = _t(lang, "ingest.error_text", app_url=app_url)
         footnote = _t(lang, "ingest.error_footnote")
 
+    if status in ("ok", "duplicate"):
+        _poor = _poor_segments(check_segments if check_segments is not None else segments_data, lang)
+        if _poor:
+            _items = "".join(
+                '<li style="padding:4px 0;font-size:14px;color:#3d5872;"><strong>' + lbl + "</strong>: " + ", ".join(m) + "</li>"
+                for lbl, m in _poor
+            )
+            body_html += (
+                '<p style="margin:20px 0 6px;font-size:15px;font-weight:600;color:#0a2540;">'
+                + _t(lang, "ingest.poor_heading") + "</p>"
+                '<p style="margin:0 0 8px;font-size:14px;color:#3d5872;line-height:1.7;">'
+                + _t(lang, "ingest.poor_body") + "</p>"
+                '<ul style="margin:0 0 8px;padding-left:20px;">' + _items + "</ul>"
+            )
+            plain += "\n\n" + _t(lang, "ingest.poor_text",
+                                   items="; ".join(f"{lbl} ({', '.join(m)})" for lbl, m in _poor))
+
     html = _email_template(
         heading=heading,
         body_html=body_html,
@@ -620,6 +735,100 @@ def send_ingest_reply(to: str, status: str, subject: str,
     except Exception as e:
         import logging
         logging.getLogger("traveldex").warning(f"Could not send ingest reply to {to}: {e}")
+
+
+
+
+def send_unverified_account_reply(to: str, username: str):
+    """Send a sharper reply when the sender IS a registered account, just never
+    confirmed. Distinct from send_unregistered_reply so the person isn't told
+    to create an account they already have — they're told to go finish it."""
+    subject = "Traveldex — please confirm your account first"
+    body_text = (
+        f"Hi {username},\n\n"
+        f"We received your forwarded email, but your Traveldex account for {to} "
+        f"hasn't been confirmed yet — so we can't file anything to it.\n\n"
+        f"Look for the \"Confirm your Traveldex account\" email we sent when you "
+        f"first signed up (check spam/promotions if it's not in your inbox), and "
+        f"click the confirmation link there. That link is still valid.\n\n"
+        f"Once confirmed, forward this email again to add@traveldex.ch and we'll "
+        f"build your itinerary automatically.\n\n"
+        f"— Traveldex"
+    )
+    body_html = (
+        "<p style=\"margin:0 0 12px;font-size:15px;color:#3d5872;line-height:1.7;\">"
+        f"  We received your forwarded email, but your account for <strong style=\"color:#0a2540\">{to}</strong> "
+        "  hasn&#39;t been confirmed yet — so we can&#39;t file anything to it."
+        "</p>"
+        "<p style=\"margin:0;font-size:15px;color:#3d5872;line-height:1.7;\">"
+        "  Look for the <strong>\"Confirm your Traveldex account\"</strong> email from when you first signed up "
+        "  (check spam/promotions too) and click the confirmation link — it's still valid. "
+        "  Then just forward this booking email again."
+        "</p>"
+    )
+    html = _email_template(
+        heading="Account not confirmed yet",
+        body_html=body_html,
+        cta_url=FRONTEND_URL,
+        cta_label="Open Traveldex",
+        footnote="You're receiving this because someone forwarded a travel confirmation from this address to add@traveldex.ch.",
+    )
+    try:
+        msg = MIMEMultipart("alternative")
+        msg["Subject"] = subject
+        msg["From"]    = f"Traveldex <{FROM_EMAIL}>"
+        msg["To"]      = to
+        msg.attach(MIMEText(body_text, "plain"))
+        msg.attach(MIMEText(html, "html"))
+        with smtplib.SMTP("localhost") as s:
+            s.sendmail(FROM_EMAIL, [to], msg.as_string())
+    except Exception as e:
+        import logging; logging.getLogger("traveldex").warning(f"Could not send unverified-account reply: {e}")
+
+
+def send_pending_source_email_reply(to: str):
+    """Send a sharper reply when this address was already added as a source
+    email but the confirmation link for IT specifically was never clicked —
+    distinct from a wholly unknown sender."""
+    subject = "Traveldex — please confirm this email address first"
+    body_text = (
+        f"Hi,\n\n"
+        f"We received your forwarded email. {to} was already added to a Traveldex "
+        f"account as a source email, but it was never confirmed — so we can't "
+        f"file anything to it yet.\n\n"
+        f"Look for the \"Confirm your Traveldex source email\" message sent to "
+        f"{to} (check spam/promotions too) and click the confirmation link there.\n\n"
+        f"Once confirmed, forward this email again to add@traveldex.ch.\n\n"
+        f"— Traveldex"
+    )
+    body_html = (
+        "<p style=\"margin:0 0 12px;font-size:15px;color:#3d5872;line-height:1.7;\">"
+        f"  <strong style=\"color:#0a2540\">{to}</strong> was already added as a source email on a Traveldex "
+        "  account, but it was never confirmed — so we can&#39;t file anything to it yet."
+        "</p>"
+        "<p style=\"margin:0;font-size:15px;color:#3d5872;line-height:1.7;\">"
+        f"  Look for the <strong>\"Confirm your Traveldex source email\"</strong> message sent to this address "
+        "  (check spam/promotions too) and click the confirmation link. Then just forward this booking email again."
+        "</p>"
+    )
+    html = _email_template(
+        heading="Source email not confirmed yet",
+        body_html=body_html,
+        cta_url=FRONTEND_URL,
+        cta_label="Open Traveldex",
+        footnote="You're receiving this because someone forwarded a travel confirmation from this address to add@traveldex.ch.",
+    )
+    try:
+        msg = MIMEMultipart("alternative")
+        msg["Subject"] = subject
+        msg["From"]    = f"Traveldex <{FROM_EMAIL}>"
+        msg["To"]      = to
+        msg.attach(MIMEText(body_text, "plain"))
+        msg.attach(MIMEText(html, "html"))
+        with smtplib.SMTP("localhost") as s:
+            s.sendmail(FROM_EMAIL, [to], msg.as_string())
+    except Exception as e:
+        import logging; logging.getLogger("traveldex").warning(f"Could not send pending-source-email reply: {e}")
 
 
 def send_unregistered_reply(to: str, lang: str = "en"):
