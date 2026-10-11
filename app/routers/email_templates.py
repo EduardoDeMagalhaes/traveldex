@@ -322,6 +322,72 @@ EMAIL_STRINGS["de"].update({
     "ingest.poor_field.confirmation_ref": "Buchungsreferenz",
 })
 
+EMAIL_STRINGS["en"].update({
+    "unverified.subject": "Traveldex — please confirm your account first",
+    "unverified.heading": "Account not confirmed yet",
+    "unverified.text": (
+        "Hi {username},\n\n"
+        "We received your forwarded email, but your Traveldex account for {to} "
+        "hasn't been confirmed yet — so we can't file anything to it.\n\n"
+        "Look for the \"Confirm your Traveldex account\" email we sent when you "
+        "first signed up (check spam/promotions if it's not in your inbox), and "
+        "click the confirmation link there. That link is still valid.\n\n"
+        "Once confirmed, forward this email again to add@traveldex.ch and we'll "
+        "build your itinerary automatically.\n\n"
+        "— Traveldex"
+    ),
+    "unverified.body1": "We received your forwarded email, but your account for <strong style=\"color:#0a2540\">{to}</strong> hasn&#39;t been confirmed yet — so we can&#39;t file anything to it.",
+    "unverified.body2": "Look for the <strong>\"Confirm your Traveldex account\"</strong> email from when you first signed up (check spam/promotions too) and click the confirmation link — it's still valid. Then just forward this booking email again.",
+    "pendingsrc.subject": "Traveldex — please confirm this email address first",
+    "pendingsrc.heading": "Source email not confirmed yet",
+    "pendingsrc.text": (
+        "Hi,\n\n"
+        "We received your forwarded email. {to} was already added to a Traveldex "
+        "account as a source email, but it was never confirmed — so we can't "
+        "file anything to it yet.\n\n"
+        "Look for the \"Confirm your Traveldex source email\" message sent to "
+        "{to} (check spam/promotions too) and click the confirmation link there.\n\n"
+        "Once confirmed, forward this email again to add@traveldex.ch.\n\n"
+        "— Traveldex"
+    ),
+    "pendingsrc.body1": "<strong style=\"color:#0a2540\">{to}</strong> was already added as a source email on a Traveldex account, but it was never confirmed — so we can&#39;t file anything to it yet.",
+    "pendingsrc.body2": "Look for the <strong>\"Confirm your Traveldex source email\"</strong> message sent to this address (check spam/promotions too) and click the confirmation link. Then just forward this booking email again.",
+    "bounce.cta": "Open Traveldex",
+})
+EMAIL_STRINGS["de"].update({
+    "unverified.subject": "Traveldex — bitte bestätige zuerst dein Konto",
+    "unverified.heading": "Konto noch nicht bestätigt",
+    "unverified.text": (
+        "Hallo {username},\n\n"
+        "wir haben deine weitergeleitete E-Mail erhalten, aber dein Traveldex-Konto für {to} "
+        "ist noch nicht bestätigt — deshalb können wir nichts darin ablegen.\n\n"
+        "Suche nach der E-Mail «Bestätige dein Traveldex-Konto», die wir dir bei der "
+        "Registrierung geschickt haben (schau auch im Spam-/Werbeordner nach), und "
+        "klicke dort auf den Bestätigungslink. Der Link ist weiterhin gültig.\n\n"
+        "Sobald dein Konto bestätigt ist, leite diese E-Mail erneut an add@traveldex.ch weiter, "
+        "dann erstellen wir dein Reiseprogramm automatisch.\n\n"
+        "— Traveldex"
+    ),
+    "unverified.body1": "Wir haben deine weitergeleitete E-Mail erhalten, aber dein Konto für <strong style=\"color:#0a2540\">{to}</strong> ist noch nicht bestätigt — deshalb können wir nichts darin ablegen.",
+    "unverified.body2": "Suche nach der E-Mail <strong>«Bestätige dein Traveldex-Konto»</strong> von deiner Registrierung (auch im Spam-/Werbeordner) und klicke auf den Bestätigungslink — er ist weiterhin gültig. Leite dann diese Buchungs-E-Mail einfach erneut weiter.",
+    "pendingsrc.subject": "Traveldex — bitte bestätige zuerst diese E-Mail-Adresse",
+    "pendingsrc.heading": "Quell-E-Mail noch nicht bestätigt",
+    "pendingsrc.text": (
+        "Hallo,\n\n"
+        "wir haben deine weitergeleitete E-Mail erhalten. {to} wurde bereits als Quell-E-Mail "
+        "zu einem Traveldex-Konto hinzugefügt, aber nie bestätigt — deshalb können wir "
+        "noch nichts darin ablegen.\n\n"
+        "Suche nach der Nachricht «Bestätige deine Traveldex-Quell-E-Mail» an "
+        "{to} (auch im Spam-/Werbeordner) und klicke dort auf den Bestätigungslink.\n\n"
+        "Sobald die Adresse bestätigt ist, leite diese E-Mail erneut an add@traveldex.ch weiter.\n\n"
+        "— Traveldex"
+    ),
+    "pendingsrc.body1": "<strong style=\"color:#0a2540\">{to}</strong> wurde bereits als Quell-E-Mail zu einem Traveldex-Konto hinzugefügt, aber nie bestätigt — deshalb können wir noch nichts darin ablegen.",
+    "pendingsrc.body2": "Suche nach der Nachricht <strong>«Bestätige deine Traveldex-Quell-E-Mail»</strong> an diese Adresse (auch im Spam-/Werbeordner) und klicke auf den Bestätigungslink. Leite dann diese Buchungs-E-Mail einfach erneut weiter.",
+    "bounce.cta": "Traveldex öffnen",
+})
+
+
 # Fields each segment type is expected to have to meet the app's standard.
 _EXPECTED_FIELDS = {
     "flight": ["origin", "destination", "departs_time", "arrives_at", "carrier", "confirmation_ref"],
@@ -798,39 +864,23 @@ def send_ingest_reply(to: str, status: str, subject: str,
 
 
 
-def send_unverified_account_reply(to: str, username: str):
-    """Send a sharper reply when the sender IS a registered account, just never
-    confirmed. Distinct from send_unregistered_reply so the person isn't told
-    to create an account they already have — they're told to go finish it."""
-    subject = "Traveldex — please confirm your account first"
-    body_text = (
-        f"Hi {username},\n\n"
-        f"We received your forwarded email, but your Traveldex account for {to} "
-        f"hasn't been confirmed yet — so we can't file anything to it.\n\n"
-        f"Look for the \"Confirm your Traveldex account\" email we sent when you "
-        f"first signed up (check spam/promotions if it's not in your inbox), and "
-        f"click the confirmation link there. That link is still valid.\n\n"
-        f"Once confirmed, forward this email again to add@traveldex.ch and we'll "
-        f"build your itinerary automatically.\n\n"
-        f"— Traveldex"
-    )
+def _send_bounce(to: str, lang: str, prefix: str, **vars):
+    lang = _norm_lang(lang)
+    subject = _t(lang, f"{prefix}.subject")
+    body_text = _t(lang, f"{prefix}.text", to=to, **vars)
     body_html = (
         "<p style=\"margin:0 0 12px;font-size:15px;color:#3d5872;line-height:1.7;\">"
-        f"  We received your forwarded email, but your account for <strong style=\"color:#0a2540\">{to}</strong> "
-        "  hasn&#39;t been confirmed yet — so we can&#39;t file anything to it."
-        "</p>"
+        + _t(lang, f"{prefix}.body1", to=to, **vars) + "</p>"
         "<p style=\"margin:0;font-size:15px;color:#3d5872;line-height:1.7;\">"
-        "  Look for the <strong>\"Confirm your Traveldex account\"</strong> email from when you first signed up "
-        "  (check spam/promotions too) and click the confirmation link — it's still valid. "
-        "  Then just forward this booking email again."
-        "</p>"
+        + _t(lang, f"{prefix}.body2", to=to, **vars) + "</p>"
     )
     html = _email_template(
-        heading="Account not confirmed yet",
+        heading=_t(lang, f"{prefix}.heading"),
         body_html=body_html,
         cta_url=FRONTEND_URL,
-        cta_label="Open Traveldex",
-        footnote="You're receiving this because someone forwarded a travel confirmation from this address to add@traveldex.ch.",
+        cta_label=_t(lang, "bounce.cta"),
+        footnote=_t(lang, "unregistered.footnote"),
+        lang=lang,
     )
     try:
         msg = MIMEMultipart("alternative")
@@ -842,52 +892,17 @@ def send_unverified_account_reply(to: str, username: str):
         with smtplib.SMTP("localhost") as s:
             s.sendmail(FROM_EMAIL, [to], msg.as_string())
     except Exception as e:
-        import logging; logging.getLogger("traveldex").warning(f"Could not send unverified-account reply: {e}")
+        import logging; logging.getLogger("traveldex").warning(f"Could not send {prefix} reply: {e}")
 
 
-def send_pending_source_email_reply(to: str):
-    """Send a sharper reply when this address was already added as a source
-    email but the confirmation link for IT specifically was never clicked —
-    distinct from a wholly unknown sender."""
-    subject = "Traveldex — please confirm this email address first"
-    body_text = (
-        f"Hi,\n\n"
-        f"We received your forwarded email. {to} was already added to a Traveldex "
-        f"account as a source email, but it was never confirmed — so we can't "
-        f"file anything to it yet.\n\n"
-        f"Look for the \"Confirm your Traveldex source email\" message sent to "
-        f"{to} (check spam/promotions too) and click the confirmation link there.\n\n"
-        f"Once confirmed, forward this email again to add@traveldex.ch.\n\n"
-        f"— Traveldex"
-    )
-    body_html = (
-        "<p style=\"margin:0 0 12px;font-size:15px;color:#3d5872;line-height:1.7;\">"
-        f"  <strong style=\"color:#0a2540\">{to}</strong> was already added as a source email on a Traveldex "
-        "  account, but it was never confirmed — so we can&#39;t file anything to it yet."
-        "</p>"
-        "<p style=\"margin:0;font-size:15px;color:#3d5872;line-height:1.7;\">"
-        f"  Look for the <strong>\"Confirm your Traveldex source email\"</strong> message sent to this address "
-        "  (check spam/promotions too) and click the confirmation link. Then just forward this booking email again."
-        "</p>"
-    )
-    html = _email_template(
-        heading="Source email not confirmed yet",
-        body_html=body_html,
-        cta_url=FRONTEND_URL,
-        cta_label="Open Traveldex",
-        footnote="You're receiving this because someone forwarded a travel confirmation from this address to add@traveldex.ch.",
-    )
-    try:
-        msg = MIMEMultipart("alternative")
-        msg["Subject"] = subject
-        msg["From"]    = f"Traveldex <{FROM_EMAIL}>"
-        msg["To"]      = to
-        msg.attach(MIMEText(body_text, "plain"))
-        msg.attach(MIMEText(html, "html"))
-        with smtplib.SMTP("localhost") as s:
-            s.sendmail(FROM_EMAIL, [to], msg.as_string())
-    except Exception as e:
-        import logging; logging.getLogger("traveldex").warning(f"Could not send pending-source-email reply: {e}")
+def send_unverified_account_reply(to: str, username: str, lang: str = "en"):
+    """Reply when the sender IS a registered account that was never confirmed."""
+    _send_bounce(to, lang, "unverified", username=username)
+
+
+def send_pending_source_email_reply(to: str, lang: str = "en"):
+    """Reply when this address was added as a source email but never confirmed."""
+    _send_bounce(to, lang, "pendingsrc")
 
 
 def send_unregistered_reply(to: str, lang: str = "en"):

@@ -729,13 +729,13 @@ def ingest_email(body: IngestRequest, bg: BackgroundTasks, db: Session = Depends
         # go finish the step they already started. Check those two more specific
         # cases first so the reply tells them the right next step.
         unverified_user = db.execute(
-            text("SELECT username FROM users WHERE LOWER(email)=:email AND is_verified=0"),
+            text("SELECT username, language FROM users WHERE LOWER(email)=:email AND is_verified=0"),
             {"email": sender_clean}
         ).mappings().fetchone()
         pending_source = None
         if not unverified_user:
             pending_source = db.execute(
-                text("SELECT id FROM user_source_emails WHERE LOWER(email)=:email AND status='pending'"),
+                text("SELECT s.id, u.language FROM user_source_emails s JOIN users u ON u.id=s.user_id WHERE LOWER(s.email)=:email AND s.status='pending'"),
                 {"email": sender_clean}
             ).mappings().fetchone()
 
@@ -756,9 +756,9 @@ def ingest_email(body: IngestRequest, bg: BackgroundTasks, db: Session = Depends
 
         if _should_send_bounce(db, sender_clean):
             if parse_status == "unverified_account":
-                send_unverified_account_reply(sender_clean, unverified_user["username"])
+                send_unverified_account_reply(sender_clean, unverified_user["username"], unverified_user["language"] or "en")
             elif parse_status == "unverified_source_email":
-                send_pending_source_email_reply(sender_clean)
+                send_pending_source_email_reply(sender_clean, pending_source["language"] or "en")
             else:
                 send_unregistered_reply(sender_clean)
 
