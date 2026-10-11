@@ -502,7 +502,7 @@ body.has-trip-theme::before{opacity:1;animation:shimmerPulse 7s ease-in-out infi
 .home-sub{font-size:13px;color:var(--ink3);margin-bottom:28px}
 .home-section-title{font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.08em;
   color:var(--ink4);margin-bottom:10px;margin-top:24px}
-.home-actions{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:4px}
+.home-actions{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:4px}
 .home-action{display:flex;flex-direction:column;align-items:flex-start;gap:8px;
   padding:16px 14px 14px;background:var(--paper);border:1px solid var(--paper3);
   border-radius:14px;cursor:pointer;transition:all .18s;text-align:left;box-shadow:var(--shadow-sm)}
@@ -512,6 +512,7 @@ body.has-trip-theme::before{opacity:1;animation:shimmerPulse 7s ease-in-out infi
 .home-action:nth-child(1) .home-action-icon{background:linear-gradient(135deg,#31cbbd,#0568c4)}
 .home-action:nth-child(2) .home-action-icon{background:linear-gradient(135deg,var(--cat-taxi),#e8a23a)}
 .home-action:nth-child(3) .home-action-icon{background:linear-gradient(135deg,var(--cat-flight),#0568c4)}
+.home-action:nth-child(4) .home-action-icon{background:linear-gradient(135deg,#a78bfa,#6d4fd6)}
 .home-action-label{font-size:13px;font-weight:500;color:var(--ink)}
 .home-action-sub{font-size:11px;color:var(--ink3);line-height:1.4}
 .home-email-tip{display:flex;align-items:center;gap:10px;padding:11px 14px;
@@ -659,6 +660,7 @@ body.has-trip-theme::before{opacity:1;animation:shimmerPulse 7s ease-in-out infi
 .pdf-drop-sub{font-size:12px;color:var(--ink3);line-height:1.5}
 .pdf-progress{margin-top:10px;font-size:12px;color:var(--ink3);font-style:italic}
 #pdfFileInput{display:none}
+#imageFileInput{display:none}
 
 /* ── MODAL ── */
 .overlay{display:none;position:fixed;inset:0;background:rgba(26,24,20,.55);
@@ -885,12 +887,14 @@ body.has-trip-theme::before{opacity:1;animation:shimmerPulse 7s ease-in-out infi
   </div>
 </header>
 <input type="file" id="pdfFileInput" accept=".pdf,application/pdf" onchange="handlePdfFile(this.files[0])">
+<input type="file" id="imageFileInput" accept="image/*,.heic,.heif" multiple onchange="handleImageFiles(this.files)">
 <div class="mob-overlay" id="mobOverlay" onclick="toggleSidebar()"></div>
 <div id="mobFabBar">
   <div class="mob-fab-actions" id="mobFabActions">
     <button class="mob-fab-btn" onclick="fabAction('openPlanner')"><span class="mob-fab-icon">✦</span><span class="mob-fab-label" data-i18n="fab.ai">AI</span></button>
     <button class="mob-fab-btn" onclick="fabAction('openAddSeg')"><span class="mob-fab-icon">＋</span><span class="mob-fab-label" data-i18n="fab.manual">Manual</span></button>
     <button class="mob-fab-btn" onclick="fabAction('triggerPdfUpload')"><span class="mob-fab-icon">📄</span><span class="mob-fab-label" data-i18n="fab.upload">Upload</span></button>
+    <button class="mob-fab-btn" onclick="fabAction('triggerImageUpload')"><span class="mob-fab-icon">📷</span><span class="mob-fab-label" data-i18n="fab.photo">Photo</span></button>
   </div>
   <button id="mobFabToggle" onclick="toggleFabBar()" aria-label="Add" data-i18n-title="common.add" title="Add">＋</button>
 </div>
@@ -1699,6 +1703,7 @@ function renderProfilePage(container) {
           <label>${t('profile.home_city')}</label>
           <input type="text" id="profHomeCity" value="${currentUser.home_city || ''}" placeholder="e.g. Zurich">
           <div class="hint">${t('profile.home_city_hint')}</div>
+          <div class="hint" id="profHomeTz">${currentUser.home_tz ? t('profile.home_tz', {tz: currentUser.home_tz}) : ''}</div>
         </div>
         <div class="profile-field">
           <label>${t('profile.home_airports')} <span style="font-weight:400;text-transform:none;letter-spacing:0">${t('profile.home_airports_sub')}</span></label>
@@ -2204,6 +2209,8 @@ async function saveProfile() {
     const updated = await r.json();
     currentUser = {...currentUser, ...updated};
     renderUserPill();
+    const tzEl = document.getElementById('profHomeTz');
+    if (tzEl) tzEl.textContent = currentUser.home_tz ? t('profile.home_tz', {tz: currentUser.home_tz}) : '';
     const msg = document.getElementById('profileSavedMsg');
     if (msg) { msg.classList.add('show'); setTimeout(()=>msg.classList.remove('show'), 2500); }
   } catch(e) {
@@ -2295,7 +2302,12 @@ function openSegDetails(id) {
     add('Baggage', m.baggage_allowance);
     add('Baggage claim', m.baggage_claim);
     add('Price', m.price);
-    add('Ticket #', m.ticket_number);
+    // One row per passenger (name -> ticket number); falls back to the single legacy ticket number
+    if (Array.isArray(m.passengers) && m.passengers.length) {
+      m.passengers.forEach(p => add(escapeAttr(p.name || 'Passenger') + ' · Ticket #', p.ticket_number ? escapeAttr(p.ticket_number) : '—'));
+    } else {
+      add('Ticket #', m.ticket_number);
+    }
     add('Card', m.payment_card);
     if (m.delay_minutes > 0) add('Expected delay', `+${m.delay_minutes} min`);
     if (m.last_updated) {
@@ -2665,6 +2677,23 @@ function renderSettingsPage(container) {
     </div>
 
     <div class="profile-section">
+      <div class="profile-section-title">${t('settings.reminders')}</div>
+      <p style="font-size:13px;color:var(--ink3);margin:0 0 14px;line-height:1.6;">${t('settings.trip_reminders_hint')}</p>
+      <div class="profile-field">
+        <label style="display:flex;gap:10px;align-items:center;cursor:pointer">
+          <input type="checkbox" id="tripRemindersToggle" ${currentUser && currentUser.trip_reminders === false ? '' : 'checked'} onchange="saveReminderPrefs()">
+          <span>${t('settings.trip_reminders')}</span>
+        </label>
+      </div>
+      <div class="profile-field" id="tripReminderDaysRow" style="${currentUser && currentUser.trip_reminders === false ? 'opacity:.5' : ''}">
+        <label>${t('settings.trip_reminder_days')}</label>
+        <select class="form-input" id="tripReminderDays" style="max-width:260px" onchange="saveReminderPrefs()">
+          ${[1,2,3,5,7].map(n => `<option value="${n}" ${n === ((currentUser && currentUser.trip_reminder_days) || 3) ? 'selected' : ''}>${tc('settings.reminder_days', n)}</option>`).join('')}
+        </select>
+      </div>
+    </div>
+
+    <div class="profile-section">
       <div class="profile-section-title">${t('settings.wish_language')}</div>
       <p style="font-size:13px;color:var(--ink3);margin:0 0 14px;line-height:1.6;">${t('settings.wish_language_hint')}</p>
       <div class="profile-field">
@@ -2774,6 +2803,28 @@ async function removeLangWish(code) {
   await loadLanguageWishes();
 }
 
+async function saveReminderPrefs() {
+  const toggle = document.getElementById('tripRemindersToggle');
+  const sel = document.getElementById('tripReminderDays');
+  if (!toggle || !sel) return;
+  const row = document.getElementById('tripReminderDaysRow');
+  if (row) row.style.opacity = toggle.checked ? '' : '.5';
+  try {
+    const r = await fetch(`${API}/api/auth/profile`, {
+      method: 'PATCH', credentials: 'include',
+      headers: {...H, 'Content-Type': 'application/json'},
+      body: JSON.stringify({trip_reminders: toggle.checked, trip_reminder_days: parseInt(sel.value, 10)})
+    });
+    if (!r.ok) { toast(t('settings.reminders_failed')); return; }
+    const updated = await r.json();
+    currentUser = {...currentUser, ...updated};
+    toast(t('profile.saved'));
+  } catch (e) {
+    console.error('[ERR-reminders] saveReminderPrefs:', e);
+    toast(t('settings.reminders_failed'));
+  }
+}
+
 async function chooseLanguage(lang) {
   await setLocale(lang);
   const pg = document.getElementById('settingsPage');
@@ -2879,6 +2930,11 @@ function renderHome(container) {
         <span class="home-action-icon">📄</span>
         <span class="home-action-label">${t('home.upload_pdf_title')}</span>
         <span class="home-action-sub">${t('home.upload_pdf_sub')}</span>
+      </div>
+      <div class="home-action" onclick="triggerImageUpload()">
+        <span class="home-action-icon">📷</span>
+        <span class="home-action-label">${t('home.upload_photo_title')}</span>
+        <span class="home-action-sub">${t('home.upload_photo_sub')}</span>
       </div>
       <div class="home-action" onclick="openNewTrip()">
         <span class="home-action-icon">＋</span>
@@ -3107,11 +3163,15 @@ async function handlePdfFile(file) {
       toast(t('pdf.no_segments_found'));
     } else if (res.parse_status === 'failed') {
       toast(t('pdf.process_failed', {error: res.error || t('pdf.unknown_error')}));
-    } else if (res.segments_created > 0) {
+    } else if (res.segments_created > 0 || res.segments_updated > 0 || res.parse_status === 'duplicate') {
       await loadTrips();
       const updated = trips.find(t => t.id === res.trip_id) || (res.trip_id ? {id: res.trip_id} : null);
       if (updated) await selectTrip(updated);
-      toast(res.trip_created ? tc('pdf.segments_added_new_trip', res.segments_created) : tc('pdf.segments_added', res.segments_created));
+      if (res.segments_created > 0) {
+        toast(res.trip_created ? tc('pdf.segments_added_new_trip', res.segments_created) : tc('pdf.segments_added', res.segments_created));
+      } else {
+        toast(tc('upload.duplicate', res.segments_updated || 1));
+      }
     }
   } catch(e) {
     toast(t('pdf.upload_failed') + ' [ERR13]: ' + e.message);
@@ -3119,6 +3179,64 @@ async function handlePdfFile(file) {
   } finally {
     if (prog) { prog.textContent = ''; prog.style.display = 'none'; }
     document.getElementById('pdfFileInput').value = '';
+  }
+}
+
+
+// ── Image Upload ──────────────────────────────────────────────────────────────
+const IMAGE_EXT_RE = /\.(jpe?g|png|webp|gif|heic|heif)$/i;
+
+function triggerImageUpload() {
+  // Like PDF upload: no trip selected is fine, the server matches or creates one.
+  document.getElementById('imageFileInput').click();
+}
+
+async function handleImageFiles(fileList) {
+  const files = Array.from(fileList || []);
+  if (!files.length) return;
+
+  const bad = files.find(f => !IMAGE_EXT_RE.test(f.name));
+  if (bad) { toast(t('photo.select_images', {name: bad.name})); return; }
+  if (files.length > 6) { toast(t('photo.max_images')); return; }
+
+  const prog = document.getElementById('pdfProgress');
+  if (prog) {
+    prog.style.display = 'block';
+    prog.textContent = files.length === 1 ? t('pdf.parsing', {name: files[0].name}) : tc('photo.parsing_many', files.length);
+  }
+
+  try {
+    const form = new FormData();
+    files.forEach(f => form.append('files', f));
+
+    const url = currentTrip
+      ? `${API}/api/emails/upload-image?trip_id=${encodeURIComponent(currentTrip.id)}`
+      : `${API}/api/emails/upload-image`;
+    const r = await fetch(url, { method: 'POST', credentials: 'include', body: form });
+    const res = await r.json();
+
+    if (!r.ok) throw new Error(res.detail || 'Upload failed');
+
+    if (res.parse_status === 'no_segments') {
+      toast(t('photo.no_segments_found'));
+    } else if (res.parse_status === 'failed') {
+      toast(t('photo.process_failed', {error: res.error || t('pdf.unknown_error')}));
+    } else if (res.segments_created > 0 || res.segments_updated > 0 || res.parse_status === 'duplicate') {
+      await loadTrips();
+      const updated = trips.find(t => t.id === res.trip_id) || (res.trip_id ? {id: res.trip_id} : null);
+      if (updated) await selectTrip(updated);
+      if (res.segments_created > 0) {
+        toast(res.trip_created ? tc('photo.segments_added_new_trip', res.segments_created) : tc('photo.segments_added', res.segments_created));
+      } else {
+        toast(tc('upload.duplicate', res.segments_updated || 1));
+      }
+    }
+  } catch(e) {
+    toast(t('photo.upload_failed') + ' [ERR14]: ' + e.message);
+    console.error('[ERR14]', e);
+  } finally {
+    if (prog) { prog.textContent = ''; prog.style.display = 'none'; }
+    document.getElementById('imageFileInput').value = '';
   }
 }
 

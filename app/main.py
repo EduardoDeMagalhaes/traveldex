@@ -12,7 +12,7 @@ logger.info("=== Traveldex starting up (pid=%s) ===", os.getpid())
 logger.info("FRONTEND_URL=%s  FROM_EMAIL=%s", os.getenv("FRONTEND_URL", "(default)"), os.getenv("FROM_EMAIL", "(default)"))
 
 from app.database import Base, engine
-from app.routers import trips, segments, emails, lookup, enrich, auth
+from app.routers import devices, trips, segments, emails, lookup, enrich, auth
 from app.routers import parse_dialog, parse_assist, parse_planner, parse_connect, calendar
 from app.routers import source_emails
 from app.routers import feedback
@@ -47,6 +47,16 @@ def _run_migrations():
         if "language" not in cols and cols:
             conn.execute(text("ALTER TABLE users ADD COLUMN language TEXT NOT NULL DEFAULT 'en'"))
             conn.commit()
+        # trip-starting-soon reminder emails: on by default, 3 days ahead
+        if "trip_reminders" not in cols and cols:
+            conn.execute(text("ALTER TABLE users ADD COLUMN trip_reminders INTEGER NOT NULL DEFAULT 1"))
+            conn.commit()
+        if "home_tz" not in cols and cols:
+            conn.execute(text("ALTER TABLE users ADD COLUMN home_tz TEXT"))
+            conn.commit()
+        if "trip_reminder_days" not in cols and cols:
+            conn.execute(text("ALTER TABLE users ADD COLUMN trip_reminder_days INTEGER NOT NULL DEFAULT 3"))
+            conn.commit()
     # trips table migrations
     trip_cols = [c["name"] for c in inspect(engine).get_columns("trips")] if inspect(engine).has_table("trips") else []
     if "calendar_token" not in trip_cols and trip_cols:
@@ -61,6 +71,10 @@ def _run_migrations():
         with engine.connect() as conn:
             conn.execute(text("ALTER TABLE trips ADD COLUMN color_slot TEXT"))
             conn.commit()
+    if "reminder_sent_at" not in trip_cols and trip_cols:
+        with engine.connect() as conn:
+            conn.execute(text("ALTER TABLE trips ADD COLUMN reminder_sent_at TEXT"))
+            conn.commit()
     # translations: not an ORM model (raw-SQL cache table for
     # services/translation.py), so Base.metadata.create_all() never creates
     # it — must be migrated explicitly like everything above.
@@ -73,6 +87,20 @@ def _run_migrations():
             created_at TEXT NOT NULL,
             PRIMARY KEY (source_hash, target_lang)
         )'''))
+        conn.commit()
+    # device_tokens: push targets, one row per install. Not an ORM model, so it
+    # is migrated here like `translations` above.
+    with engine.connect() as conn:
+        conn.execute(text("""CREATE TABLE IF NOT EXISTS device_tokens (
+            token        TEXT PRIMARY KEY,
+            user_id      TEXT NOT NULL,
+            platform     TEXT NOT NULL DEFAULT 'ios',
+            environment  TEXT NOT NULL DEFAULT 'production',
+            created_at   TEXT NOT NULL,
+            last_seen_at TEXT NOT NULL
+        )"""))
+        conn.execute(text(
+            "CREATE INDEX IF NOT EXISTS idx_device_tokens_user ON device_tokens(user_id)"))
         conn.commit()
     # segments.address: same story as users.language — hand-ALTERed on test
     # long ago, never captured here.
@@ -159,6 +187,7 @@ app.include_router(source_emails.router)
 app.include_router(feedback.router)
 app.include_router(custom_types.router)
 app.include_router(admin.router)
+app.include_router(devices.router)
 app.include_router(language_wishes.router)
 app.include_router(airlines.router)
 logger.info("%d routers registered", len(app.routes))

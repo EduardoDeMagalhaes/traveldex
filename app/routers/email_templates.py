@@ -221,6 +221,63 @@ EMAIL_STRINGS = {
 _STATIC_LOCALES_DIR = os.path.join(os.path.dirname(__file__), "..", "..", "static", "locales")
 _shared_ui_strings_cache = {}
 
+# ── trip-starting-soon reminder strings ─────────────────────────────────────
+EMAIL_STRINGS["en"].update({
+    "reminder.subject":      "Pack your bags: {trip} starts {when}",
+    "reminder.heading":      "Pack your bags!",
+    "reminder.when_today":    "today",
+    "reminder.when_tomorrow": "tomorrow",
+    "reminder.when_weekday":  "on {weekday}",
+    "reminder.when_date":     "on {date}",
+    "reminder.body_html":    "Your trip <strong style=\"color:#0a2540\">{trip}</strong> starts {when}. Open your itinerary to check everything, make updates or share your plans.",
+    "reminder.first_up":     "First up",
+    "reminder.cta":          "View itinerary",
+    "reminder.footnote":     "You're getting this because trip reminders are switched on for your Traveldex account. <a href=\"{unsub_url}\" style=\"color:#0568c4;\">Turn off trip reminders</a>, or change how many days ahead we send them, under Settings in Traveldex. This is an automated message — replies to this address aren't received.",
+    "reminder.text": (
+        "Pack your bags! {trip} starts {when}.\n\n"
+        "First up: {first}\n\n"
+        "View your itinerary: {link}\n\n"
+        "Turn off trip reminders: {unsub_url}\n\n— Traveldex"
+    ),
+    "reminder.unsub_title":   "Trip reminders",
+    "reminder.unsub_confirm": "Turn off trip reminder emails for your account?",
+    "reminder.unsub_btn":     "Turn off reminders",
+    "reminder.unsub_done_title": "Reminders turned off",
+    "reminder.unsub_done":    "You won't get trip-starting-soon emails any more. You can turn them back on any time under Settings in Traveldex.",
+    "reminder.unsub_invalid": "This link isn't valid any more. Please manage reminders under Settings in Traveldex.",
+    "reminder.open_app":      "Open Traveldex",
+})
+EMAIL_STRINGS["de"].update({
+    "reminder.subject":      "Koffer packen: {trip} beginnt {when}",
+    "reminder.heading":      "Koffer packen!",
+    "reminder.when_today":    "heute",
+    "reminder.when_tomorrow": "morgen",
+    "reminder.when_weekday":  "am {weekday}",
+    "reminder.when_date":     "am {date}",
+    "reminder.body_html":    "Ihre Reise <strong style=\"color:#0a2540\">{trip}</strong> beginnt {when}. Öffnen Sie Ihr Reiseprogramm, um alles zu prüfen, Änderungen vorzunehmen oder Ihre Pläne zu teilen.",
+    "reminder.first_up":     "Als Erstes",
+    "reminder.cta":          "Reiseprogramm ansehen",
+    "reminder.footnote":     "Sie erhalten diese E-Mail, weil Reiseerinnerungen für Ihr Traveldex-Konto aktiviert sind. <a href=\"{unsub_url}\" style=\"color:#0568c4;\">Reiseerinnerungen ausschalten</a> oder die Vorlaufzeit unter Einstellungen in Traveldex ändern. Dies ist eine automatische Nachricht — Antworten an diese Adresse werden nicht empfangen.",
+    "reminder.text": (
+        "Koffer packen! {trip} beginnt {when}.\n\n"
+        "Als Erstes: {first}\n\n"
+        "Reiseprogramm ansehen: {link}\n\n"
+        "Reiseerinnerungen ausschalten: {unsub_url}\n\n— Traveldex"
+    ),
+    "reminder.unsub_title":   "Reiseerinnerungen",
+    "reminder.unsub_confirm": "Reiseerinnerungen per E-Mail für Ihr Konto ausschalten?",
+    "reminder.unsub_btn":     "Erinnerungen ausschalten",
+    "reminder.unsub_done_title": "Erinnerungen ausgeschaltet",
+    "reminder.unsub_done":    "Sie erhalten keine E-Mails mehr kurz vor Reisebeginn. Unter Einstellungen in Traveldex können Sie sie jederzeit wieder einschalten.",
+    "reminder.unsub_invalid": "Dieser Link ist nicht mehr gültig. Bitte verwalten Sie die Erinnerungen unter Einstellungen in Traveldex.",
+    "reminder.open_app":      "Traveldex öffnen",
+})
+_WEEKDAYS = {
+    "en": ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"],
+    "de": ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"],
+}
+
+
 
 # ── duplicate-booking reply strings ───────────────────────────────────────────
 EMAIL_STRINGS["en"].update({
@@ -359,7 +416,7 @@ def _tc(lang: str, base_key: str, n: int, **vars) -> str:
     return _t(lang, key, n=n, **vars)
 
 
-def send_email(to: str, subject: str, html: str, text: str, from_email: str = None):
+def send_email(to: str, subject: str, html: str, text: str, from_email: str = None, headers: dict = None):
     """from_email overrides the default sender (add@traveldex.ch) — used for
     verification/reset emails, which go out as NOREPLY_EMAIL: that mailbox
     silently discards anything sent to it (see /etc/postfix/virtual_traveldex),
@@ -370,6 +427,8 @@ def send_email(to: str, subject: str, html: str, text: str, from_email: str = No
     msg["Subject"] = subject
     msg["From"]    = f"Traveldex <{sender}>"
     msg["To"]      = to
+    for k, v in (headers or {}).items():
+        msg[k] = v
     msg.attach(MIMEText(text, "plain"))
     msg.attach(MIMEText(html, "html"))
     with smtplib.SMTP("localhost") as s:
@@ -871,3 +930,98 @@ def send_unregistered_reply(to: str, lang: str = "en"):
             s.sendmail(FROM_EMAIL, [to], msg.as_string())
     except Exception as e:
         import logging; logging.getLogger("traveldex").warning(f"Could not send unregistered reply: {e}")
+
+
+# ── Trip-starting-soon reminder ─────────────────────────────────────────────
+import html as _html
+
+
+def _reminder_when(lang: str, days_until: int, dep_local) -> str:
+    if days_until <= 0:
+        return _t(lang, "reminder.when_today")
+    if days_until == 1:
+        return _t(lang, "reminder.when_tomorrow")
+    if days_until <= 6:
+        return _t(lang, "reminder.when_weekday", weekday=_WEEKDAYS[lang][dep_local.weekday()])
+    return _t(lang, "reminder.when_date", date=dep_local.strftime("%d/%m/%Y"))
+
+
+def _reminder_first_line(lang: str, seg: dict, dep_local, date_only: bool):
+    """(icon, plain-text summary) of the first segment, e.g. ('✈', 'Flight · LX392 · ZRH → HRG · 10/10/2026 07:15')."""
+    typ = seg.get("type") or "other"
+    icon = SEGMENT_ICONS.get(typ, "📌")
+    label = _t(lang, f"type.{typ}.label")
+    if label == f"type.{typ}.label":          # custom segment type: no translation exists
+        label = typ.replace("_", " ").capitalize()
+    meta = seg.get("meta") or {}
+    ident = meta.get("flight_iata") or seg.get("carrier") or ""
+    # taxi/car/hotel places are often full postal addresses: keep the name part
+    orig = (seg.get("origin") or "").split(",")[0].strip()
+    dest = (seg.get("destination") or "").split(",")[0].strip()
+    route = f"{orig} → {dest}" if orig and dest else (orig or dest)
+    when = dep_local.strftime("%d/%m/%Y") + ("" if date_only else dep_local.strftime(" %H:%M"))
+    return icon, " · ".join(p for p in (label, ident, route, when) if p)
+
+
+def send_trip_reminder_email(to: str, username: str, trip_id: str, trip_name: str,
+                             days_until: int, dep_local, date_only: bool, first_seg: dict,
+                             unsub_token: str, lang: str = "en"):
+    lang = _norm_lang(lang)
+    when = _reminder_when(lang, days_until, dep_local)
+    link = f"{FRONTEND_URL}/trip/{trip_id}"
+    unsub_url = f"{FRONTEND_URL}/api/auth/trip-reminders/unsubscribe?token={unsub_token}"
+    icon, first = _reminder_first_line(lang, first_seg, dep_local, date_only)
+    esc = _html.escape
+
+    subject = _t(lang, "reminder.subject", trip=trip_name, when=when)
+    text = (f"{_t(lang, 'verify.greeting', username=username)}\n\n"
+            f"{_t(lang, 'reminder.text', trip=trip_name, when=when, first=first, link=link, unsub_url=unsub_url)}")
+    body = (
+        f"<p style=\"margin:0 0 16px;font-size:16px;color:#3d5872;line-height:1.6;\">"
+        f"  {_t(lang, 'verify.greeting_html', username=esc(username))}</p>"
+        f"<p style=\"margin:0 0 20px;font-size:15px;color:#3d5872;line-height:1.7;\">"
+        f"  {_t(lang, 'reminder.body_html', trip=esc(trip_name), when=when)}</p>"
+        f"<p style=\"margin:0 0 6px;font-size:11px;letter-spacing:.8px;text-transform:uppercase;color:#5c7891;\">"
+        f"  {_t(lang, 'reminder.first_up')}</p>"
+        f"<p style=\"margin:0;padding:12px 14px;background:#f3f8fd;border-radius:8px;font-size:14px;color:#0a2540;line-height:1.5;\">"
+        f"  {icon} {esc(first)}</p>"
+    )
+    html = _email_template(
+        heading=_t(lang, "reminder.heading"),
+        body_html=body,
+        cta_url=link,
+        cta_label=_t(lang, "reminder.cta"),
+        footnote=_t(lang, "reminder.footnote", unsub_url=unsub_url),
+        contact_email=NOREPLY_EMAIL,
+        lang=lang,
+    )
+    send_email(to, subject, html, text, from_email=NOREPLY_EMAIL, headers={
+        "List-Unsubscribe": f"<{unsub_url}>",
+        "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+    })
+
+
+def trip_reminder_unsub_page(lang: str, state: str, token: str = "") -> str:
+    """Tiny standalone page for the unsubscribe link. state: confirm | done | invalid."""
+    lang = _norm_lang(lang)
+    esc = _html.escape
+    if state == "confirm":
+        title = _t(lang, "reminder.unsub_title")
+        inner = (f"<p>{_t(lang, 'reminder.unsub_confirm')}</p>"
+                 f"<form method=\"post\" action=\"/api/auth/trip-reminders/unsubscribe?token={esc(token)}\">"
+                 f"<button type=\"submit\">{_t(lang, 'reminder.unsub_btn')}</button></form>")
+    elif state == "done":
+        title = _t(lang, "reminder.unsub_done_title")
+        inner = f"<p>{_t(lang, 'reminder.unsub_done')}</p><p><a href=\"{FRONTEND_URL}\">{_t(lang, 'reminder.open_app')}</a></p>"
+    else:
+        title = _t(lang, "reminder.unsub_title")
+        inner = f"<p>{_t(lang, 'reminder.unsub_invalid')}</p><p><a href=\"{FRONTEND_URL}\">{_t(lang, 'reminder.open_app')}</a></p>"
+    return f"""<!DOCTYPE html>
+<html lang="{lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{title} · Traveldex</title>
+<style>body{{margin:0;padding:48px 16px;background:#e9f4fc;font-family:'DM Sans',Arial,sans-serif;color:#3d5872;text-align:center}}
+.card{{max-width:440px;margin:0 auto;background:#fff;border-radius:12px;padding:36px 32px;box-shadow:0 2px 8px rgba(10,37,64,.08)}}
+h1{{font-family:Georgia,serif;font-size:22px;color:#0a2540;margin:0 0 16px}}p{{line-height:1.6;margin:0 0 16px}}
+button{{background:#0568c4;color:#fff;border:0;border-radius:8px;padding:12px 28px;font-size:15px;font-weight:600;cursor:pointer}}
+a{{color:#0568c4}}</style></head>
+<body><div class="card"><h1>&#10022; {title}</h1>{inner}</div></body></html>"""

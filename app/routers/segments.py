@@ -80,8 +80,15 @@ async def _bg_enrich(segment_id: str):
                     pass
             if enrichment.get("_arrives_tz") and not seg.arrives_tz:
                 seg.arrives_tz = enrichment["_arrives_tz"]
-            # Strip private keys before storing in meta
-            meta_enrichment = {k: v for k, v in enrichment.items() if not k.startswith("_")}
+            # Strip private keys, and never overwrite a value with None.
+            #
+            # This is the path that runs after every create and edit, so it is the one
+            # that quietly emptied real bookings: _enrich_* returns a template of ~30
+            # keys set to None and fills in only what its API knows, so seat, price,
+            # baggage allowance and cancellation policy were wiped moments after being
+            # ingested. Same rule as the two merges in enrich.py.
+            meta_enrichment = {k: v for k, v in enrichment.items()
+                               if not k.startswith("_") and v is not None}
             meta = dict(seg.meta or {})
             meta.update(meta_enrichment)
             seg.meta = meta

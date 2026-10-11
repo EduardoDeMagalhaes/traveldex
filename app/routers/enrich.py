@@ -798,14 +798,31 @@ async def enrich_segment(segment_id: str, db: Session = Depends(get_db)):
             pass
     if enrichment.get("_arrives_tz") and not seg.arrives_tz:
         seg.arrives_tz = enrichment["_arrives_tz"]
-    # Merge into meta (strip private keys, never wipe existing keys)
-    meta_enrichment = {k: v for k, v in enrichment.items() if not k.startswith("_")}
+    # Merge into meta: strip private keys, and never wipe an existing one.
+    #
+    # The None filter is the whole point. Every _enrich_* starts from a template of
+    # ~30 keys set to None and fills in only what its own API returned, so a plain
+    # update() wrote None over the seat, price, baggage allowance and cancellation
+    # policy that came off the booking itself. This comment has always claimed the
+    # merge never wipes existing keys; now it is true.
+    #
+    # The trade-off, taken deliberately: enrichment can add or correct a value but
+    # can no longer clear one, so a gate or a delay that disappears upstream lingers
+    # until something sets it to a new value. A stale gate is a far smaller harm than
+    # deleting the seat number off a ticket.
+    meta_enrichment = {k: v for k, v in enrichment.items()
+                       if not k.startswith("_") and v is not None}
     meta = dict(seg.meta or {})
+    before = dict(meta)
     meta.update(meta_enrichment)
     seg.meta = meta
     seg.updated_at = datetime.utcnow()
     db.commit()
     db.refresh(seg)
+    # After the commit: a push about a change that then failed to save would be
+    # worse than a late one.
+    from app.services.push import notify_segment_change
+    notify_segment_change(db, seg, before, meta)
     return seg
 
 
@@ -820,14 +837,23 @@ async def enrich_trip(trip_id: str, db: Session = Depends(get_db)):
     if not segments:
         raise HTTPException(404, "No segments found for trip")
 
+    pending: list[tuple] = []
     for seg in segments:
         enrichment = await _enrich_segment(seg)
         meta = dict(seg.meta or {})
-        meta.update(enrichment)
+        before = dict(meta)
+        # Same rule as the single-segment path above. This path was also letting the
+        # private _arrives_* keys through into meta.
+        meta.update({k: v for k, v in enrichment.items()
+                     if not k.startswith("_") and v is not None})
         seg.meta = meta
         seg.updated_at = datetime.utcnow()
+        pending.append((seg, before, dict(meta)))
 
     db.commit()
+    from app.services.push import notify_segment_change
+    for seg, before, after in pending:
+        notify_segment_change(db, seg, before, after)
     for seg in segments:
         db.refresh(seg)
     return segments

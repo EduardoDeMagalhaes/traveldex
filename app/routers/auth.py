@@ -15,6 +15,9 @@ import uuid, bcrypt, os
 from app.database import get_db
 from app.routers.email_templates import _email_template, send_verification_email, send_reset_email
 from app.audit import log_event
+from app.services.trip_reminders import ALLOWED_DAYS as REMINDER_DAY_CHOICES, read_unsub_token
+from app.services.home_tz import resolve_timezone
+import asyncio
 from sqlalchemy import text
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
@@ -264,7 +267,7 @@ async def me(request: Request, db: Session = Depends(get_db)):
         raise HTTPException(401, "Session expired")
 
     row = db.execute(
-        text("SELECT id, username, email, is_admin, home_city, home_airports, avatar_url, has_seen_welcome, language, trip_color_labels FROM users WHERE id=:id"),
+        text("SELECT id, username, email, is_admin, home_city, home_airports, avatar_url, has_seen_welcome, language, trip_color_labels, trip_reminders, trip_reminder_days, home_tz FROM users WHERE id=:id"),
         {"id": user_id}
     ).mappings().fetchone()
     if not row:
@@ -276,10 +279,13 @@ async def me(request: Request, db: Session = Depends(get_db)):
         "email":            row["email"],
         "is_admin":         bool(row["is_admin"]),
         "home_city":        row["home_city"] or "",
+        "home_tz":          row["home_tz"] or "",
         "home_airports":    row["home_airports"] or "",
         "avatar_url":       row["avatar_url"] or "",
         "has_seen_welcome": bool(row["has_seen_welcome"]),
         "language":         row["language"] or "en",
+        "trip_reminders":     bool(row["trip_reminders"]),
+        "trip_reminder_days": row["trip_reminder_days"] or 3,
         "trip_color_palette": TRIP_COLOR_PALETTE,
         "trip_color_labels":  _trip_color_labels(row),
     }
@@ -304,6 +310,8 @@ class ProfileUpdate(BaseModel):
     home_city:     Optional[str] = None
     home_airports: Optional[str] = None  # comma-separated IATAs, max 3
     language:      Optional[str] = None  # "en" | "de"
+    trip_reminders:     Optional[bool] = None  # trip-starting-soon emails on/off
+    trip_reminder_days: Optional[int]  = None  # one of REMINDER_DAY_CHOICES
 
 @router.patch("/profile")
 async def update_profile(body: ProfileUpdate, request: Request, db: Session = Depends(get_db)):
@@ -325,12 +333,23 @@ async def update_profile(body: ProfileUpdate, request: Request, db: Session = De
     updates = {}
     if body.home_city is not None:
         updates["home_city"] = body.home_city.strip()
+        prev = db.execute(text("SELECT home_city, home_tz FROM users WHERE id=:id"), {"id": user_id}).mappings().fetchone()
+        if updates["home_city"] != ((prev["home_city"] if prev else None) or "") or not (prev and prev["home_tz"]):
+            # city changed (or never resolved): look the zone up; blocking HTTP, so off the event loop
+            updates["home_tz"] = (await asyncio.to_thread(resolve_timezone, updates["home_city"])
+                                  if updates["home_city"] else None)
     if body.home_airports is not None:
         updates["home_airports"] = airports_clean
     if body.language is not None:
         if body.language not in SUPPORTED_LANGUAGES:
             raise HTTPException(400, f"Unsupported language: {body.language}")
         updates["language"] = body.language
+    if body.trip_reminders is not None:
+        updates["trip_reminders"] = 1 if body.trip_reminders else 0
+    if body.trip_reminder_days is not None:
+        if body.trip_reminder_days not in REMINDER_DAY_CHOICES:
+            raise HTTPException(400, f"Unsupported reminder lead time: {body.trip_reminder_days}")
+        updates["trip_reminder_days"] = body.trip_reminder_days
 
     if updates:
         set_clause = ", ".join(f"{k}=:{k}" for k in updates)
@@ -340,7 +359,7 @@ async def update_profile(body: ProfileUpdate, request: Request, db: Session = De
         db.commit()
 
     row = db.execute(
-        text("SELECT id, username, email, is_admin, home_city, home_airports, avatar_url, language FROM users WHERE id=:id"),
+        text("SELECT id, username, email, is_admin, home_city, home_airports, avatar_url, language, trip_reminders, trip_reminder_days, home_tz FROM users WHERE id=:id"),
         {"id": user_id}
     ).mappings().fetchone()
     return {
@@ -349,10 +368,42 @@ async def update_profile(body: ProfileUpdate, request: Request, db: Session = De
         "email":         row["email"],
         "is_admin":      bool(row["is_admin"]),
         "home_city":     row["home_city"] or "",
+        "home_tz":       row["home_tz"] or "",
         "home_airports": row["home_airports"] or "",
         "avatar_url":    row["avatar_url"] or "",
         "language":      row["language"] or "en",
+        "trip_reminders":     bool(row["trip_reminders"]),
+        "trip_reminder_days": row["trip_reminder_days"] or 3,
     }
+
+
+# ── TRIP REMINDER UNSUBSCRIBE (linked from the reminder email) ───────────────
+# Public under /api/auth/* like the other email-link endpoints; the signed token
+# in the URL is the auth. GET only renders a confirm page, because mail
+# scanners prefetch links and a bare GET must not change anything. POST does the
+# work, and is also what mail clients call for RFC 8058 one-click unsubscribe.
+def _reminder_user_lang(db, user_id):
+    row = db.execute(text("SELECT language FROM users WHERE id=:id"), {"id": user_id}).mappings().fetchone()
+    return (row["language"] if row and row["language"] in SUPPORTED_LANGUAGES else "en")
+
+@router.get("/trip-reminders/unsubscribe", response_class=HTMLResponse)
+async def trip_reminders_unsubscribe_page(token: str, db: Session = Depends(get_db)):
+    from app.routers.email_templates import trip_reminder_unsub_page
+    uid = read_unsub_token(token)
+    if not uid:
+        return HTMLResponse(trip_reminder_unsub_page("en", "invalid"), status_code=400)
+    return HTMLResponse(trip_reminder_unsub_page(_reminder_user_lang(db, uid), "confirm", token))
+
+@router.post("/trip-reminders/unsubscribe", response_class=HTMLResponse)
+async def trip_reminders_unsubscribe(token: str, db: Session = Depends(get_db)):
+    from app.routers.email_templates import trip_reminder_unsub_page
+    uid = read_unsub_token(token)
+    if not uid:
+        return HTMLResponse(trip_reminder_unsub_page("en", "invalid"), status_code=400)
+    db.execute(text("UPDATE users SET trip_reminders=0, updated_at=:now WHERE id=:id"),
+               {"now": datetime.now(timezone.utc).isoformat(), "id": uid})
+    db.commit()
+    return HTMLResponse(trip_reminder_unsub_page(_reminder_user_lang(db, uid), "done"))
 
 # ── FORGOT / RESET PASSWORD ────────────────────────────────────────────────────
 
@@ -537,7 +588,16 @@ async def update_trip_color_labels(body: TripColorLabelsUpdate, request: Request
         raise HTTPException(401, "Session expired")
 
     labels = {k: (v or "").strip()[:30] for k, v in body.labels.items() if k in TRIP_COLOR_PALETTE and (v or "").strip()}
-    merged = dict(TRIP_COLOR_DEFAULT_LABELS)
+
+    # Merge over what this account already has, not over the defaults. Starting from
+    # the defaults made a partial update destructive: renaming slot 3 silently reset
+    # the other four to "Business"/"Family"/"Solo"/"Other", losing names the user had
+    # chosen. _trip_color_labels already fills in the defaults for slots never named,
+    # so reading first costs one query and makes a single-slot PATCH mean what it says.
+    current = db.execute(
+        text("SELECT trip_color_labels FROM users WHERE id=:id"), {"id": user_id}
+    ).mappings().first()
+    merged = _trip_color_labels(current)
     merged.update(labels)
 
     now = datetime.now(timezone.utc).isoformat()
