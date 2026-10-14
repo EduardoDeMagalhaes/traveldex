@@ -158,7 +158,8 @@ def _call_openai_web_search(prompt: str) -> str:
     for tool_type in ("web_search", "web_search_preview"):
         try:
             resp = client.responses.create(
-                model="gpt-4o",
+                model="gpt-6-luna",
+                reasoning={"effort": "none"},
                 input=prompt,
                 tools=[{"type": tool_type}],
             )

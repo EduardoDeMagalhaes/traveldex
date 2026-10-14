@@ -92,7 +92,7 @@ async def plan_trip(body: PlanRequest, bg: BackgroundTasks, db: Session = Depend
     messages = list(body.history) + [{"role": "user", "content": body.message}]
 
     r = client.chat.completions.create(
-        model="gpt-4o", temperature=0,
+        model="gpt-6-luna", reasoning_effort="none", temperature=0,
         messages=[{"role": "system", "content": SYSTEM_PLANNER}] + messages,
         response_format={"type": "json_object"},
     )

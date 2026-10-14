@@ -70,7 +70,7 @@ Respond ONLY with the JSON object, no markdown fences."""
 
     try:
         r = client.chat.completions.create(
-            model="gpt-4o", temperature=0,
+            model="gpt-6-luna", reasoning_effort="none", temperature=0,
             messages=[{"role": "system", "content": system}] + messages,
             response_format={"type": "json_object"},
         )
@@ -111,7 +111,7 @@ Respond ONLY with the JSON object."""
 
     try:
         r = client.chat.completions.create(
-            model="gpt-4o", temperature=0,
+            model="gpt-6-luna", reasoning_effort="none", temperature=0,
             messages=[
                 {"role": "system", "content": system},
                 {"role": "user", "content": body.message}

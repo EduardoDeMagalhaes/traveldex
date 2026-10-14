@@ -56,7 +56,8 @@ def translate(db: Session, source_text: str, target_lang: str) -> str:
 
     target_name = _LANG_NAMES[target_lang]
     resp = _get_client().responses.create(
-        model="gpt-4o-mini",
+        model="gpt-6-luna",
+        reasoning={"effort": "none"},
         input=(
             f"Translate the following text into {target_name}. "
             "Preserve names, dates, flight/booking codes, and formatting exactly. "

@@ -218,7 +218,7 @@ async def parse_text(body: ParseRequest, bg: BackgroundTasks, db: Session = Depe
     _verify_trip_ownership(body.trip_id, user, db)
 
     r = client.chat.completions.create(
-        model="gpt-4o", temperature=0,
+        model="gpt-6-luna", reasoning_effort="none", temperature=0,
         response_format={"type": "json_object"},
         messages=[
             {"role": "system", "content": SYSTEM_ONESHOT},
@@ -288,7 +288,7 @@ async def parse_dialog(body: DialogRequest, db: Session = Depends(get_db), user:
     messages.append({"role": "user", "content": user_content})
 
     r = client.chat.completions.create(
-        model="gpt-4o", temperature=0,
+        model="gpt-6-luna", reasoning_effort="none", temperature=0,
         response_format={"type": "json_object"},
         messages=messages,
     )
@@ -539,7 +539,7 @@ Respond ONLY with the JSON object, no markdown fences."""
 
     try:
         r = client.chat.completions.create(
-            model="gpt-4o", temperature=0,
+            model="gpt-6-luna", reasoning_effort="none", temperature=0,
             messages=[{"role": "system", "content": system}] + messages,
             response_format={"type": "json_object"},
         )
@@ -580,7 +580,7 @@ Respond ONLY with the JSON object."""
 
     try:
         r = client.chat.completions.create(
-            model="gpt-4o", temperature=0,
+            model="gpt-6-luna", reasoning_effort="none", temperature=0,
             messages=[
                 {"role": "system", "content": system},
                 {"role": "user", "content": body.message}
@@ -669,7 +669,7 @@ async def plan_trip(body: PlanRequest, bg: BackgroundTasks, db: Session = Depend
     messages = list(body.history) + [{"role": "user", "content": body.message}]
 
     r = client.chat.completions.create(
-        model="gpt-4o", temperature=0,
+        model="gpt-6-luna", reasoning_effort="none", temperature=0,
         messages=[{"role": "system", "content": SYSTEM_PLANNER}] + messages,
         response_format={"type": "json_object"},
     )
