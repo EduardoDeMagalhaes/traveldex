@@ -438,7 +438,7 @@ def find_best_trip(db, segments, user_id: str = None):
 
 def call_gpt(subject, body_text):
     r = client.chat.completions.create(
-        model="gpt-4o", temperature=0,
+        model="gpt-6-luna", reasoning_effort="none", temperature=0,
         response_format={"type": "json_object"},
         messages=[
             {"role": "system", "content": SYSTEM},
