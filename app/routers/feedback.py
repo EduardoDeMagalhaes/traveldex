@@ -187,3 +187,96 @@ def _send_feedback_email(fb_id, short_id, fb_type, title, description, context,
     except Exception as e:
         import logging
         logging.getLogger("traveldex").warning(f"Could not send feedback email: {e}")
+
+
+# ── Replies to the "note from Eduardo" emails ─────────────────────────────────
+# Postfix pipes mail for the reply address into app/scripts/receive_reply.py,
+# which POSTs it here (X-Token auth, same as the booking-email ingest). It is
+# stored as a feedback row of type "reply" (so it shows up next to bug reports
+# and feature requests) and forwarded to ADMIN_EMAIL with Reply-To set to the
+# sender, so answering it from a mail client goes straight to the user.
+import json as _json
+import re as _re
+import html as _html
+from pydantic import BaseModel as _BaseModel
+
+
+class InboundReply(_BaseModel):
+    from_addr: str
+    from_name: str = ""
+    subject: str = ""
+    body: str = ""
+    message_id: str = ""
+    in_reply_to: str = ""
+
+
+_REPLY_TAGS = [
+    ("bug", r"\b(bug|error|broken|doesn'?t work|not working|crash\w*|fehler|funktioniert nicht|kaputt|geht nicht)\b"),
+    ("feature", r"\b(feature|would be (nice|great|cool)|i wish|could you add|please add|missing|wünsch\w*|fehlt|wäre (toll|schön|super)|könntest du)\b"),
+    ("praise", r"\b(thanks|thank you|great|love it|awesome|danke|super|toll|gefällt)\b"),
+]
+
+
+def _reply_tag(text_: str) -> str:
+    low = (text_ or "").lower()
+    for tag, rx in _REPLY_TAGS:
+        if _re.search(rx, low):
+            return tag
+    return "reply"
+
+
+@router.post("/inbound-reply")
+async def inbound_reply(p: InboundReply, db: Session = Depends(get_db)):
+    mid = (p.message_id or "").strip()
+    if mid and db.execute(text("SELECT 1 FROM feedback WHERE type='reply' AND context LIKE :m LIMIT 1"),
+                          {"m": f"%{mid}%"}).scalar():
+        return {"ok": True, "duplicate": True}
+
+    addr = (p.from_addr or "").strip().lower()
+    user = db.execute(text("SELECT id, username FROM users WHERE lower(email)=:a"), {"a": addr}).mappings().fetchone()
+    if not user:
+        user = db.execute(text(
+            "SELECT u.id, u.username FROM user_source_emails s JOIN users u ON u.id = s.user_id "
+            "WHERE lower(s.email)=:a AND s.verified_at IS NOT NULL"), {"a": addr}).mappings().fetchone()
+
+    tag = _reply_tag(p.subject + " " + p.body)
+    last = db.execute(text("SELECT short_id FROM feedback WHERE short_id IS NOT NULL ORDER BY short_id DESC LIMIT 1")).scalar()
+    short_id = f"WPU-{(int(last.split('-')[1]) + 1) if last else 1:03d}"
+    now = datetime.now(timezone.utc).isoformat()
+    ctx = _json.dumps({"from": addr, "from_name": p.from_name, "message_id": mid,
+                       "in_reply_to": p.in_reply_to, "tag": tag, "known_user": bool(user)})
+    db.execute(text(
+        "INSERT INTO feedback (id, user_id, username, type, title, description, context, created_at, short_id, status) "
+        "VALUES (:id, :uid, :un, 'reply', :title, :desc, :ctx, :now, :sid, 'open')"),
+        {"id": str(uuid.uuid4()), "uid": user["id"] if user else None,
+         "un": user["username"] if user else addr, "title": (p.subject or "(no subject)")[:200],
+         "desc": (p.body or "")[:8000], "ctx": ctx, "now": now, "sid": short_id})
+    db.commit()
+
+    try:
+        from app.routers.email_templates import NOREPLY_EMAIL
+        who = f"{user['username']} <{addr}>" if user else f"UNKNOWN SENDER <{addr}>"
+        body = (f"{short_id} | {tag} | from {who}\n"
+                f"Subject: {p.subject}\n\n{p.body}\n\n"
+                f"-- Reply to this mail to answer them directly (Reply-To is set to their address).")
+        send_email(ADMIN_EMAIL, f"[Traveldex {short_id}] {tag}: {(user['username'] if user else addr)} - {(p.subject or '')[:80]}",
+                   "<pre style=\"font-family:inherit;white-space:pre-wrap\">" + _html.escape(body) + "</pre>", body,
+                   from_email=NOREPLY_EMAIL, headers={"Reply-To": addr})
+    except Exception as e:                                       # noqa: BLE001
+        print(f"[ERR-inbound-reply] notify failed: {e}")
+    # Phone push (ntfy) so Eduardo sees it right away. Deliberately content-free:
+    # ntfy.sh is a third-party relay, so the push carries only the id and the tag.
+    try:
+        import asyncio
+        import subprocess
+        _script = os.getenv("NOTIFY_SCRIPT", "/opt/emdm/scripts/notify_phone.sh")
+        _topic = os.getenv("NTFY_TOPIC_FILE", "/opt/emdm/overwatch/.ntfy_topic")
+        if os.path.exists(_script):
+            await asyncio.to_thread(
+                subprocess.run,
+                [_script, _topic, f"Traveldex: new reply {short_id}",
+                 f"{tag}. Ask Claude: show {short_id}", "default", "speech_balloon,email"],
+                capture_output=True, text=True, timeout=25)
+    except Exception as e:                                       # noqa: BLE001
+        print(f"[ERR-inbound-reply] ntfy failed: {e}")
+    return {"ok": True, "id": short_id, "tag": tag}

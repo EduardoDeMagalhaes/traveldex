@@ -375,5 +375,9 @@
   "photo.segments_added_new_trip_one": "✓ Reise erstellt — {n} Segment aus Foto hinzugefügt",
   "photo.segments_added_new_trip_other": "✓ Reise erstellt — {n} Segmente aus Foto hinzugefügt",
   "upload.duplicate_one": "Bereits in deiner Reise — {n} Eintrag mit neuen Details aktualisiert",
-  "upload.duplicate_other": "Bereits in deiner Reise — {n} Einträge mit neuen Details aktualisiert"
+  "upload.duplicate_other": "Bereits in deiner Reise — {n} Einträge mit neuen Details aktualisiert",
+  "settings.updates": "Neuigkeiten von Eduardo",
+  "settings.updates_hint": "Gelegentliche Hinweise zu deinen Reisen und neuen Funktionen, höchstens eine Mail pro Woche. Du kannst darauf antworten, die Antwort kommt direkt zu mir.",
+  "settings.updates_toggle": "Updates per E-Mail erhalten",
+  "settings.updates_failed": "Einstellung konnte nicht gespeichert werden"
 }

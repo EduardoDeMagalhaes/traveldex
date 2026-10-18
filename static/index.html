@@ -2694,6 +2694,17 @@ function renderSettingsPage(container) {
     </div>
 
     <div class="profile-section">
+      <div class="profile-section-title">${t('settings.updates')}</div>
+      <p style="font-size:13px;color:var(--ink3);margin:0 0 14px;line-height:1.6;">${t('settings.updates_hint')}</p>
+      <div class="profile-field">
+        <label style="display:flex;gap:10px;align-items:center;cursor:pointer">
+          <input type="checkbox" id="engagementToggle" ${currentUser && currentUser.engagement_emails === false ? '' : 'checked'} onchange="saveUpdatePrefs()">
+          <span>${t('settings.updates_toggle')}</span>
+        </label>
+      </div>
+    </div>
+
+    <div class="profile-section">
       <div class="profile-section-title">${t('settings.wish_language')}</div>
       <p style="font-size:13px;color:var(--ink3);margin:0 0 14px;line-height:1.6;">${t('settings.wish_language_hint')}</p>
       <div class="profile-field">
@@ -2822,6 +2833,25 @@ async function saveReminderPrefs() {
   } catch (e) {
     console.error('[ERR-reminders] saveReminderPrefs:', e);
     toast(t('settings.reminders_failed'));
+  }
+}
+
+async function saveUpdatePrefs() {
+  const toggle = document.getElementById('engagementToggle');
+  if (!toggle) return;
+  try {
+    const r = await fetch(`${API}/api/auth/profile`, {
+      method: 'PATCH', credentials: 'include',
+      headers: {...H, 'Content-Type': 'application/json'},
+      body: JSON.stringify({engagement_emails: toggle.checked})
+    });
+    if (!r.ok) { toggle.checked = !toggle.checked; toast(t('settings.updates_failed')); return; }
+    const updated = await r.json();
+    currentUser = {...currentUser, ...updated};
+    toast(t('profile.saved'));
+  } catch (e) {
+    console.error('[ERR-updates] saveUpdatePrefs:', e);
+    toast(t('settings.updates_failed'));
   }
 }
 

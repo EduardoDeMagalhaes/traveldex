@@ -16,6 +16,7 @@ from app.database import get_db
 from app.routers.email_templates import _email_template, send_verification_email, send_reset_email
 from app.audit import log_event
 from app.services.trip_reminders import ALLOWED_DAYS as REMINDER_DAY_CHOICES, read_unsub_token
+from app.services.engagement import read_unsub_token as read_engage_unsub_token
 from app.services.home_tz import resolve_timezone
 import asyncio
 from sqlalchemy import text
@@ -123,9 +124,31 @@ async def register(body: RegisterRequest, db: Session = Depends(get_db)):
     )
     db.commit()
 
-    # Send verification email
+    # Send verification email.
+    #
+    # The row above is already committed, so a failure here used to escape as a 500:
+    # the account existed, the caller saw "Internal Server Error", and retrying hit
+    # "an account with that email already exists" — a dead end with no way out. A
+    # mistyped address does this every time, which is exactly what a new tester does.
+    # Undo the registration instead, so the address can simply be corrected.
     token = create_token(db, user_id, "verify")
-    send_verification_email(body.email, username, token, lang=lang)
+    try:
+        send_verification_email(body.email, username, token, lang=lang)
+    except Exception as exc:                                      # noqa: BLE001
+        import logging as _log
+        _log.getLogger("traveldex").warning(
+            "register: could not send verification to %s — rolling back: %s", body.email, exc)
+        try:
+            db.execute(text("DELETE FROM email_tokens WHERE user_id = :id"), {"id": user_id})
+            db.execute(text("DELETE FROM users WHERE id = :id"), {"id": user_id})
+            db.commit()
+        except Exception:                                         # noqa: BLE001
+            # A failure to clean up must not replace the useful message with a 500.
+            db.rollback()
+            _log.getLogger("traveldex").exception("register: rollback failed for %s", body.email)
+        raise HTTPException(
+            400, "We couldn't send a confirmation to that address — please check it and try again.")
+
     log_event(db, "register", target_email=body.email)
 
     return {"ok": True, "message": "Account created — check your email to confirm."}
@@ -267,7 +290,7 @@ async def me(request: Request, db: Session = Depends(get_db)):
         raise HTTPException(401, "Session expired")
 
     row = db.execute(
-        text("SELECT id, username, email, is_admin, home_city, home_airports, avatar_url, has_seen_welcome, language, trip_color_labels, trip_reminders, trip_reminder_days, home_tz FROM users WHERE id=:id"),
+        text("SELECT id, username, email, is_admin, home_city, home_airports, avatar_url, has_seen_welcome, language, trip_color_labels, trip_reminders, trip_reminder_days, home_tz, engagement_emails FROM users WHERE id=:id"),
         {"id": user_id}
     ).mappings().fetchone()
     if not row:
@@ -286,6 +309,7 @@ async def me(request: Request, db: Session = Depends(get_db)):
         "language":         row["language"] or "en",
         "trip_reminders":     bool(row["trip_reminders"]),
         "trip_reminder_days": row["trip_reminder_days"] or 3,
+        "engagement_emails":  bool(row["engagement_emails"]),
         "trip_color_palette": TRIP_COLOR_PALETTE,
         "trip_color_labels":  _trip_color_labels(row),
     }
@@ -312,6 +336,7 @@ class ProfileUpdate(BaseModel):
     language:      Optional[str] = None  # "en" | "de"
     trip_reminders:     Optional[bool] = None  # trip-starting-soon emails on/off
     trip_reminder_days: Optional[int]  = None  # one of REMINDER_DAY_CHOICES
+    engagement_emails:  Optional[bool] = None  # "notes from Eduardo" on/off (separate from trip reminders)
 
 @router.patch("/profile")
 async def update_profile(body: ProfileUpdate, request: Request, db: Session = Depends(get_db)):
@@ -350,6 +375,8 @@ async def update_profile(body: ProfileUpdate, request: Request, db: Session = De
         if body.trip_reminder_days not in REMINDER_DAY_CHOICES:
             raise HTTPException(400, f"Unsupported reminder lead time: {body.trip_reminder_days}")
         updates["trip_reminder_days"] = body.trip_reminder_days
+    if body.engagement_emails is not None:
+        updates["engagement_emails"] = 1 if body.engagement_emails else 0
 
     if updates:
         set_clause = ", ".join(f"{k}=:{k}" for k in updates)
@@ -359,7 +386,7 @@ async def update_profile(body: ProfileUpdate, request: Request, db: Session = De
         db.commit()
 
     row = db.execute(
-        text("SELECT id, username, email, is_admin, home_city, home_airports, avatar_url, language, trip_reminders, trip_reminder_days, home_tz FROM users WHERE id=:id"),
+        text("SELECT id, username, email, is_admin, home_city, home_airports, avatar_url, language, trip_reminders, trip_reminder_days, home_tz, engagement_emails FROM users WHERE id=:id"),
         {"id": user_id}
     ).mappings().fetchone()
     return {
@@ -374,6 +401,7 @@ async def update_profile(body: ProfileUpdate, request: Request, db: Session = De
         "language":      row["language"] or "en",
         "trip_reminders":     bool(row["trip_reminders"]),
         "trip_reminder_days": row["trip_reminder_days"] or 3,
+        "engagement_emails":  bool(row["engagement_emails"]),
     }
 
 
@@ -404,6 +432,29 @@ async def trip_reminders_unsubscribe(token: str, db: Session = Depends(get_db)):
                {"now": datetime.now(timezone.utc).isoformat(), "id": uid})
     db.commit()
     return HTMLResponse(trip_reminder_unsub_page(_reminder_user_lang(db, uid), "done"))
+
+# ── "NOTES FROM EDUARDO" UNSUBSCRIBE (linked from the engagement emails) ─────
+# Same contract as the trip-reminder one above: GET only shows a confirm page
+# (mail scanners prefetch links), POST does the work and is also the RFC 8058
+# one-click target. Only flips users.engagement_emails; trip reminders are separate.
+@router.get("/updates/unsubscribe", response_class=HTMLResponse)
+async def updates_unsubscribe_page(token: str, db: Session = Depends(get_db)):
+    from app.services.engagement import unsub_page
+    uid = read_engage_unsub_token(token)
+    if not uid:
+        return HTMLResponse(unsub_page("en", "invalid"), status_code=400)
+    return HTMLResponse(unsub_page(_reminder_user_lang(db, uid), "confirm", token))
+
+@router.post("/updates/unsubscribe", response_class=HTMLResponse)
+async def updates_unsubscribe(token: str, db: Session = Depends(get_db)):
+    from app.services.engagement import unsub_page
+    uid = read_engage_unsub_token(token)
+    if not uid:
+        return HTMLResponse(unsub_page("en", "invalid"), status_code=400)
+    db.execute(text("UPDATE users SET engagement_emails=0, updated_at=:now WHERE id=:id"),
+               {"now": datetime.now(timezone.utc).isoformat(), "id": uid})
+    db.commit()
+    return HTMLResponse(unsub_page(_reminder_user_lang(db, uid), "done"))
 
 # ── FORGOT / RESET PASSWORD ────────────────────────────────────────────────────
 

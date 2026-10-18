@@ -375,5 +375,9 @@
   "photo.segments_added_new_trip_one": "✓ Trip created — added {n} segment from photo",
   "photo.segments_added_new_trip_other": "✓ Trip created — added {n} segments from photo",
   "upload.duplicate_one": "Already in your trip — updated {n} entry with new details",
-  "upload.duplicate_other": "Already in your trip — updated {n} entries with new details"
+  "upload.duplicate_other": "Already in your trip — updated {n} entries with new details",
+  "settings.updates": "Updates from Eduardo",
+  "settings.updates_hint": "Occasional notes about your trips and new features, at most one a week. You can reply to them, and the reply reaches me directly.",
+  "settings.updates_toggle": "Send me updates",
+  "settings.updates_failed": "Could not save this setting"
 }

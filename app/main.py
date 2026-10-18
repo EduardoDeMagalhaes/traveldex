@@ -57,6 +57,10 @@ def _run_migrations():
         if "trip_reminder_days" not in cols and cols:
             conn.execute(text("ALTER TABLE users ADD COLUMN trip_reminder_days INTEGER NOT NULL DEFAULT 3"))
             conn.commit()
+        # "a note from Eduardo" engagement emails: separate opt-out from trip reminders
+        if "engagement_emails" not in cols and cols:
+            conn.execute(text("ALTER TABLE users ADD COLUMN engagement_emails INTEGER NOT NULL DEFAULT 1"))
+            conn.commit()
     # trips table migrations
     trip_cols = [c["name"] for c in inspect(engine).get_columns("trips")] if inspect(engine).has_table("trips") else []
     if "calendar_token" not in trip_cols and trip_cols:
@@ -101,6 +105,21 @@ def _run_migrations():
         )"""))
         conn.execute(text(
             "CREATE INDEX IF NOT EXISTS idx_device_tokens_user ON device_tokens(user_id)"))
+        conn.commit()
+    # email_log: one row per engagement email sent (enforces the 1-per-week cap and
+    # the once-per-trip / max-N rules). Raw SQL, not an ORM model, so it must be
+    # migrated explicitly like `translations` and `device_tokens` above.
+    with engine.connect() as conn:
+        conn.execute(text("""CREATE TABLE IF NOT EXISTS email_log (
+            id       INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id  TEXT NOT NULL,
+            kind     TEXT NOT NULL,
+            ref      TEXT,
+            sent_at  TEXT NOT NULL,
+            to_addr  TEXT
+        )"""))
+        conn.execute(text(
+            "CREATE INDEX IF NOT EXISTS idx_email_log_user ON email_log(user_id, sent_at)"))
         conn.commit()
     # segments.address: same story as users.language — hand-ALTERed on test
     # long ago, never captured here.

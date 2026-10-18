@@ -416,7 +416,10 @@ def _poor_segments(segs, lang="en"):
                 miss.append(_t(lang, "ingest.poor_field." + f))
         if len(miss) >= 2:
             route = " → ".join(x for x in (s.get("origin"), s.get("destination")) if x and t != "hotel") or (s.get("origin") or s.get("carrier") or "")
-            out.append((f"{t.capitalize()} {route}".strip(), miss))
+            _lbl = _t(lang, "type." + t + ".label")
+            if _lbl == "type." + t + ".label":      # custom/unknown type: no translation
+                _lbl = t.capitalize()
+            out.append((f"{_lbl} {route}".strip(), miss))
     return out
 
 def _shared_ui_strings(lang: str) -> dict:
@@ -1040,3 +1043,9 @@ h1{{font-family:Georgia,serif;font-size:22px;color:#0a2540;margin:0 0 16px}}p{{l
 button{{background:#0568c4;color:#fff;border:0;border-radius:8px;padding:12px 28px;font-size:15px;font-weight:600;cursor:pointer}}
 a{{color:#0568c4}}</style></head>
 <body><div class="card"><h1>&#10022; {title}</h1>{inner}</div></body></html>"""
+
+
+# --- engagement email strings (merged at import) ---
+from app.services.engagement_strings import STRINGS as _ENGAGE_STRINGS
+for _lg, _d in _ENGAGE_STRINGS.items():
+    EMAIL_STRINGS[_lg].update(_d)
