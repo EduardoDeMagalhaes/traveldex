@@ -416,6 +416,13 @@ body.has-trip-theme::before{opacity:1;animation:shimmerPulse 7s ease-in-out infi
 .badge-ok{background:#e8f5ef;color:var(--green)}
 .badge-pending{background:#fef3e8;color:var(--accent)}
 .badge-review{background:#fdecea;color:var(--red)}
+.badge-cancel{background:#eceff1;color:#5c6b75}
+.seg-warn{margin-top:6px;font-size:12px;line-height:1.4;color:var(--accent)}
+#appConfirmOverlay{z-index:400}
+#appConfirmOverlay .confirm-msg{font-size:15px;line-height:1.5;color:var(--ink);white-space:pre-line;margin:4px 34px 6px 0}
+.seg.cancelled .seg-time{text-decoration:line-through;opacity:.6}
+.seg-card.cancelled{opacity:.62}
+.seg-card.cancelled .seg-route,.seg-card.cancelled .seg-sub,.seg-card.cancelled .time-strip,.seg-card.cancelled .hotel-dates,.seg-card.cancelled .conf-ref{text-decoration:line-through;text-decoration-thickness:1.5px}
 
 .seg-detail{display:none;margin-top:10px;padding-top:10px;border-top:1px solid var(--paper3);
   grid-template-columns:repeat(3,1fr);gap:8px}
@@ -984,6 +991,7 @@ body.has-trip-theme::before{opacity:1;animation:shimmerPulse 7s ease-in-out infi
     <div class="status-item"><div class="status-lbl" data-i18n="trip.status_departs">🛫 Departs</div><div class="status-val" id="sDep">—</div></div>
     <div class="status-item"><div class="status-lbl" data-i18n="trip.status_returns">🛬 Returns</div><div class="status-val" id="sRet">—</div></div>
     <div class="status-item"><div class="status-lbl" data-i18n="trip.status_segments">📋 Segments</div><div class="status-val" id="sSeg">0</div></div>
+    <div class="status-item" id="sTotalItem" style="display:none"><div class="status-lbl" data-i18n="trip.status_total">💰 Total</div><div class="status-val" id="sTotal">—</div></div>
   </div>
 
   <!-- TIMELINE -->
@@ -1079,6 +1087,17 @@ body.has-trip-theme::before{opacity:1;animation:shimmerPulse 7s ease-in-out infi
       <input class="form-input" id="fRef" placeholder="LX3K9M">
     </div>
   </div>
+  <div class="form-grid" id="priceRow">
+    <div class="form-row">
+      <label class="form-label" data-i18n="seg.price" title="Booking total: counted once per confirmation ref" data-i18n-title="seg.price_hint">Price</label>
+      <input class="form-input" id="fPrice" inputmode="decimal" autocomplete="off" placeholder="0.00">
+    </div>
+    <div class="form-row">
+      <label class="form-label" data-i18n="seg.currency">Currency</label>
+      <input class="form-input" id="fPriceCur" list="curList" maxlength="3" autocomplete="off" placeholder="CHF" style="text-transform:uppercase">
+      <datalist id="curList"><option value="CHF"><option value="EUR"><option value="USD"><option value="GBP"><option value="BRL"><option value="EGP"></datalist>
+    </div>
+  </div>
   <div class="form-row">
     <label class="form-label" data-i18n="seg.notes_optional">Notes (optional)</label>
     <input class="form-input" id="fNotes" placeholder="Seat 12A, terminal 2…">
@@ -1111,6 +1130,10 @@ body.has-trip-theme::before{opacity:1;animation:shimmerPulse 7s ease-in-out infi
     <input type="checkbox" id="fConfirmed" style="accent-color:var(--green)">
     <label for="fConfirmed" style="font-size:13px;color:var(--ink2);cursor:pointer" data-i18n="seg.mark_confirmed">Mark as confirmed</label>
   </div>
+  <div style="display:flex;align-items:center;gap:8px;margin-bottom:4px">
+    <input type="checkbox" id="fCancelled" style="accent-color:var(--ink3)">
+    <label for="fCancelled" style="font-size:13px;color:var(--ink2);cursor:pointer" data-i18n="seg.mark_cancelled">Mark as cancelled</label>
+  </div>
   </div><!-- /segFormFields -->
   <!-- Inline assistant chat -->
   <div id="editAssistPanel" style="display:none;padding:4px 0 8px">
@@ -1125,6 +1148,7 @@ body.has-trip-theme::before{opacity:1;animation:shimmerPulse 7s ease-in-out infi
     </div>
   </div>
   <div class="modal-footer">
+    <button class="btn btn-danger" id="segDeleteBtn" onclick="deleteSegFromModal()" style="display:none;margin-right:auto" data-i18n="timeline.delete_btn">Delete</button>
     <button class="btn btn-ghost" onclick="closeSegModal()" data-i18n="common.cancel">Cancel</button>
     <button class="btn btn-ghost" onclick="toggleEditAssist()" id="editAssistBtn" style="display:inline-flex" data-i18n="seg.ask_assistant">✦ Ask assistant</button>
     <button class="btn btn-ghost" id="editEnrichBtn" onclick="enrichFromEdit()" style="display:none" data-i18n="seg.enrich_btn">⟳ Enrich</button>
@@ -1872,7 +1896,7 @@ async function addSourceEmail() {
 }
 
 async function removeSourceEmail(id, btnEl) {
-  if (!confirm('Remove this source email?')) return;
+  if (!await appConfirm('Remove this source email?', t('profile.remove'))) return;
   btnEl.disabled = true;
   try {
     const r = await fetch(`${API}/api/source-emails/${id}`, {method:'DELETE', credentials:'include', headers:H});
@@ -2570,7 +2594,7 @@ async function _assignSegmentsToTrip(segIds, tripId) {
 
 async function discardOrphans(encodedIds, groupId) {
   const segIds = JSON.parse(decodeURIComponent(encodedIds));
-  if (!confirm(`Discard ${segIds.length} segment${segIds.length===1?'':'s'}? This cannot be undone.`)) return;
+  if (!await appConfirm(`Discard ${segIds.length} segment${segIds.length===1?'':'s'}? This cannot be undone.`, t('inbox.discard_btn'))) return;
   try {
     await Promise.all(segIds.map(sid =>
       fetch(`${API}/api/segments/${sid}`, {method:'DELETE', credentials:'include', headers:H})
@@ -3373,6 +3397,14 @@ function renderMeta() {
   document.getElementById('sRet').textContent = fmtShort(trip.end_date) || '—';
   const segs = trip.segments || [];
   document.getElementById('sSeg').textContent = segs.length;
+  {
+    const tot = Object.entries(tripTotals(segs));
+    const ti = document.getElementById('sTotalItem');
+    if (ti) {
+      ti.style.display = tot.length ? '' : 'none';
+      document.getElementById('sTotal').textContent = tot.map(([c, a]) => fmtMoney(a, c === '?' ? '' : c)).join(' + ');
+    }
+  }
   const review = segs.filter(s => s.parse_status === 'needs_review' || s.parse_status === 'failed');
   const rb = document.getElementById('reviewBanner');
   if (review.length) {
@@ -3455,6 +3487,25 @@ const TYPE_ICON = new Proxy({}, {get: (_, type) => typeIcon(type)});
 const BADGE     = {ok:'badge-pending',needs_review:'badge-review',failed:'badge-review',pending:'badge-pending'};
 const BADGE_LBL = {ok:'badge.unconfirmed',needs_review:'badge.needs_review',failed:'badge.failed',pending:'badge.pending'};
 
+// A second, still-active booking of the same thing under a different reference
+// (same hotel with overlapping dates, or same flight/train leg on the same day).
+// Only ever shown as a hint: nothing is cancelled automatically.
+function overlapPeers(s) {
+  if (!currentTrip || (s.meta && s.meta.cancelled)) return [];
+  const day = v => (v || '').slice(0, 10);
+  const nz  = v => (v || '').trim().toLowerCase();
+  if (!nz(s.confirmation_ref)) return [];
+  return (currentTrip.segments || []).filter(o => o.id !== s.id && o.type === s.type
+    && !(o.meta && o.meta.cancelled)
+    && nz(o.confirmation_ref) && nz(o.confirmation_ref) !== nz(s.confirmation_ref)
+    && (s.type === 'hotel'
+        ? ((nz(o.carrier) && nz(o.carrier) === nz(s.carrier)) || (nz(o.origin) && nz(o.origin) === nz(s.origin)))
+            && day(o.departs_at) && day(s.departs_at) && day(o.arrives_at) && day(s.arrives_at)
+            && day(o.departs_at) < day(s.arrives_at) && day(s.departs_at) < day(o.arrives_at)
+        : (['flight', 'train'].includes(s.type) && nz(o.origin) === nz(s.origin) && nz(o.destination) === nz(s.destination)
+            && day(o.departs_at) && day(o.departs_at) === day(s.departs_at))));
+}
+
 function renderTimeline() {
   const tl   = document.getElementById('timeline');
   const segs = (currentTrip.segments || []).slice()
@@ -3482,8 +3533,10 @@ function renderTimeline() {
       const overnight  = overnightDays(s.departs_at, s.arrives_at);
       const duration   = flightDuration(s.departs_at, s.arrives_at, s.departs_tz, s.arrives_tz);
       const isConfirmed = s.confirmed || !!s.confirmation_ref;
-      const bClass     = isConfirmed ? 'badge-ok' : BADGE[s.parse_status] || 'badge-pending';
-      const bLbl       = t(isConfirmed ? 'badge.confirmed' : (BADGE_LBL[s.parse_status] || 'badge.pending'));
+      const isCancelled = !!(s.meta && s.meta.cancelled);
+      const overlapRefs = overlapPeers(s).map(o => o.confirmation_ref);
+      const bClass     = isCancelled ? 'badge-cancel' : (isConfirmed ? 'badge-ok' : BADGE[s.parse_status] || 'badge-pending');
+      const bLbl       = t(isCancelled ? 'badge.cancelled' : (isConfirmed ? 'badge.confirmed' : (BADGE_LBL[s.parse_status] || 'badge.pending')));
       const nights     = isHotel && s.meta && s.meta.nights ? ` · ${tc('timeline.nights', s.meta.nights)}` : '';
 
       // Route label — truncated (full origin/destination can be a whole PDF
@@ -3535,9 +3588,9 @@ function renderTimeline() {
           ${phoneHtml}${addrHtml}`;
       }
 
-      html += `<div class="seg" data-id="${s.id}">
+      html += `<div class="seg${isCancelled ? ' cancelled' : ''}" data-id="${s.id}">
         <div class="seg-tc"><span class="seg-time">${isHotel ? '' : (depTime||'—')}</span><div class="seg-line"></div></div>
-        <div class="seg-card ${s.type}" onclick="toggleDetail(this)">
+        <div class="seg-card ${s.type}${isCancelled ? ' cancelled' : ''}" onclick="toggleDetail(this)">
           <div class="seg-top">
             <span class="seg-icon">${TYPE_ICON[s.type]||'📌'}</span>
             <div class="seg-main">
@@ -3546,6 +3599,7 @@ function renderTimeline() {
               ${!isHotel && sub ? `<div class="seg-sub">${sub}</div>` : ''}
               ${!isHotel && s.address ? `<div class="hotel-addr">📍 ${s.address}</div>` : ''}
               ${isHotel && m.stars ? `<div class="seg-sub">${'★'.repeat(Math.min(parseInt(m.stars)||0,5))} ${m.nights ? tc('timeline.nights', m.nights) : ''}</div>` : ''}
+              ${overlapRefs.length ? `<div class="seg-warn">⚠ ${t('timeline.overlap_hint', {ref: overlapRefs.join(', ')})}</div>` : ''}
             </div>
             <div class="seg-right">
               ${s.confirmation_ref ? `<div class="conf-ref">${s.confirmation_ref}</div>` : ''}
@@ -3558,6 +3612,7 @@ function renderTimeline() {
               <button class="btn btn-ghost btn-sm" onclick="event.stopPropagation();openEditSeg('${s.id}')">${t('timeline.edit_btn')}</button>
               <button class="btn btn-ghost btn-sm" onclick="event.stopPropagation();openSegDetails('${s.id}')">${t('timeline.details_btn')}</button>
               ${!isConfirmed && bookingUrl(s) && ['flight','train'].includes(s.type) ? `<a class="btn btn-accent btn-sm" href="${bookingUrl(s)}" target="_blank" rel="noopener" onclick="event.stopPropagation()" style="text-decoration:none">${t('timeline.book_btn')}</a>` : ''}
+              <button class="btn btn-ghost btn-sm" onclick="event.stopPropagation();toggleCancelSeg('${s.id}')">${t(isCancelled ? 'timeline.restore_btn' : 'timeline.cancel_btn')}</button>
               <button class="btn btn-danger btn-sm" onclick="event.stopPropagation();deleteSeg('${s.id}')">${t('timeline.delete_btn')}</button>
             </div>
           </div>
@@ -3639,6 +3694,60 @@ function embedMapSrc(fromText, fromLat, fromLon, toText, toLat, toLon) {
   return `https://www.google.com/maps?saddr=${encodeURIComponent(from)}&daddr=${encodeURIComponent(to)}&output=embed`;
 }
 
+// ── PRICE helpers ─────────────────────────────────────────
+// Prices live in segment.meta: price_amount (number) + price_currency (ISO-4217)
+// + price (display string, kept for compatibility with email-parsed values like
+// "CHF 2306.00" / "79,99 €"). Legacy strings are parsed best-effort.
+function parsePriceStr(str) {
+  if (str == null) return null;
+  const s = String(str).trim(); if (!s) return null;
+  let cur = null;
+  const cm = s.match(/\b([A-Z]{3})\b/);
+  if (cm) cur = cm[1];
+  else if (s.includes('R$')) cur = 'BRL';
+  else if (s.includes('€')) cur = 'EUR';
+  else if (s.includes('£')) cur = 'GBP';
+  else if (s.includes('$')) cur = 'USD';
+  const nm = s.match(/\d[\d.,' \u2019]*/);
+  if (!nm) return null;
+  const n = nm[0].replace(/[ '\u2019]/g, '').replace(/[.,]+$/, '');
+  const sep = Math.max(n.lastIndexOf(','), n.lastIndexOf('.'));
+  let ip, dp = '0';
+  if (sep >= 0 && (n.length - sep - 1) >= 1 && (n.length - sep - 1) <= 2) { ip = n.slice(0, sep).replace(/[.,]/g, ''); dp = n.slice(sep + 1); }
+  else ip = n.replace(/[.,]/g, '');
+  const amount = parseFloat((ip || '0') + '.' + dp);
+  if (isNaN(amount)) return null;
+  return {amount, currency: cur};
+}
+function segPrice(s) {
+  const m = s.meta || {};
+  if (m.price_amount != null && !isNaN(parseFloat(m.price_amount))) {
+    return {amount: parseFloat(m.price_amount), currency: (m.price_currency || '').toUpperCase() || null};
+  }
+  return parsePriceStr(m.price);
+}
+function fmtMoney(amount, cur) {
+  let n; try { n = amount.toLocaleString('de-CH', {minimumFractionDigits: 2, maximumFractionDigits: 2}); } catch (e) { n = amount.toFixed(2); }
+  return (cur ? cur + ' ' : '') + n;
+}
+// Per-currency totals. Cancelled segments are skipped; a booking's total is
+// repeated on each of its legs by the email parser, so identical
+// (confirmation_ref, amount, currency) is counted once.
+function tripTotals(segs) {
+  const seen = new Set(), by = {};
+  for (const s of (segs || [])) {
+    if (s.meta && s.meta.cancelled) continue;
+    const p = segPrice(s); if (!p || !(p.amount > 0)) continue;
+    if (s.confirmation_ref) {
+      const k = s.confirmation_ref + '|' + p.amount + '|' + (p.currency || '');
+      if (seen.has(k)) continue; seen.add(k);
+    }
+    const c = p.currency || '?';
+    by[c] = (by[c] || 0) + p.amount;
+  }
+  return by;
+}
+
 function df(lbl, val, full) {
   if (!val && val !== 0) return '';
   const style = full ? ' style="grid-column:1/-1"' : '';
@@ -3668,6 +3777,7 @@ function detailFields(s) {
     out += df('Cabin', m.cabin_class);
     out += df('Baggage', m.baggage_allowance);
     out += df('Baggage claim', m.baggage_claim || null);
+    out += df('Price', m.price);
   }
 
   // ── TRAIN ─────────────────────────────────────────────
@@ -3740,6 +3850,7 @@ function detailFields(s) {
       </div>`;
     }
     out += df('With', s.carrier);
+    out += df(t('seg.price'), m.price);
     out += df('Confirmation', s.confirmation_ref);
   }
 
@@ -4235,19 +4346,29 @@ function openEditSeg(id) {
   document.getElementById('fDepTz').value   = seg.departs_tz || '';
   document.getElementById('fRef').value     = seg.confirmation_ref || '';
   document.getElementById('fNotes').value   = (seg.meta && seg.meta.notes) || '';
+  {
+    const pp = segPrice(seg);
+    document.getElementById('fPrice').value    = pp ? String(pp.amount) : '';
+    document.getElementById('fPriceCur').value = pp ? (pp.currency || '') : ((currentTrip && currentTrip.home_currency) || 'CHF');
+    window._priceInit = document.getElementById('fPrice').value + '|' + document.getElementById('fPriceCur').value;
+  }
   document.getElementById('fConfirmed').checked = seg.confirmed;
+  document.getElementById('fCancelled').checked = !!(seg.meta && seg.meta.cancelled);
   if (seg.type === 'hotel' && seg.meta) {
     // address now uses top-level fAddress field
     document.getElementById('fHotelPhone').value   = seg.meta.phone    || '';
     document.getElementById('fHotelRoom').value    = seg.meta.room_type|| '';
   }
+  document.getElementById('segDeleteBtn').style.display = 'inline-flex';
   document.getElementById('segOverlay').classList.add('open');
 }
 
 function clearSegForm() {
   ['fFrom','fTo','fCarrier','fAirline','fFlightNum','fDepDate','fDepTime','fArrDate','fArrTime','fDepTz','fRef','fNotes','fAddress',
-   'fTaxiPhone','fTaxiDriver','fHotelPhone','fHotelRoom']
+   'fTaxiPhone','fTaxiDriver','fHotelPhone','fHotelRoom','fPrice','fPriceCur']
     .forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
+  document.getElementById('fPriceCur').value = (currentTrip && currentTrip.home_currency) || 'CHF';
+  window._priceInit = '|' + document.getElementById('fPriceCur').value;
   document.getElementById('taxiFields').style.display       = 'none';
   document.getElementById('hotelFields').style.display      = 'none';
   document.getElementById('carrierRow').style.display       = '';
@@ -4258,17 +4379,52 @@ function clearSegForm() {
   document.getElementById('editAssistBtn').style.display    = 'inline-flex';
   document.getElementById('segSaveBtn').style.display       = 'inline-flex';
   document.getElementById('fConfirmed').checked = false;
+  document.getElementById('fCancelled').checked = false;
+  document.getElementById('segDeleteBtn').style.display = 'none';
   pickType(document.querySelector('.type-btn'), 'flight');
 }
 
 function closeSegModal() { document.getElementById('segOverlay').classList.remove('open'); }
+
+// In-app replacement for window.confirm(): Chrome can silently suppress native
+// dialogs ("prevent this page from creating additional dialogs"), which made every
+// button behind a confirm() look dead. Resolves true/false; Escape or a click outside cancels.
+function appConfirm(message, okLabel, danger = true) {
+  return new Promise(resolve => {
+    const ov = document.createElement('div');
+    ov.className = 'overlay open'; ov.id = 'appConfirmOverlay';
+    const box = document.createElement('div'); box.className = 'modal'; box.style.maxWidth = '380px';
+    const msg = document.createElement('div'); msg.className = 'confirm-msg'; msg.textContent = message;
+    const foot = document.createElement('div'); foot.className = 'modal-footer';
+    const no  = document.createElement('button'); no.className  = 'btn btn-ghost';   no.textContent  = t('common.cancel');
+    const yes = document.createElement('button'); yes.className = 'btn btn-primary'; yes.textContent = okLabel || 'OK';
+    if (danger) { yes.style.background = 'var(--red)'; yes.style.borderColor = 'var(--red)'; }
+    const onKey = e => { if (e.key === 'Escape') { e.stopPropagation(); done(false); } };
+    const done = v => { document.removeEventListener('keydown', onKey, true); ov.remove(); resolve(v); };
+    no.onclick = () => done(false); yes.onclick = () => done(true);
+    ov.addEventListener('click', e => { if (e.target === ov) done(false); });
+    document.addEventListener('keydown', onKey, true);
+    foot.append(no, yes); box.append(msg, foot); ov.append(box); document.body.appendChild(ov);
+    no.focus();
+  });
+}
+
+async function deleteSegFromModal() {
+  const id = editingSegId;
+  if (!id) return;
+  if (!await appConfirm('Delete this segment?', t('timeline.delete_btn'))) return;
+  closeSegModal();
+  await fetch(`${API}/api/segments/${id}`, {method:'DELETE', credentials:'include', headers:H});
+  await selectTrip(currentTrip);
+  toast('Segment deleted');
+}
 
 async function saveSeg() {
   // Warn if marking confirmed without a booking reference
   const isConfirmedChecked = document.getElementById('fConfirmed').checked;
   const ref = (document.getElementById('fRef')?.value || '').trim();
   if (isConfirmedChecked && !ref) {
-    const ok = confirm('No booking reference found.\nAre you sure you want to mark this as confirmed?');
+    const ok = await appConfirm('No booking reference found.\nAre you sure you want to mark this as confirmed?', t('seg.mark_confirmed'), false);
     if (!ok) return;
   }
   const depDate = parseDate(document.getElementById('fDepDate').value);
@@ -4277,6 +4433,16 @@ async function saveSeg() {
   const arrDate = parseDate(document.getElementById('fArrDate').value);
   const arrTime = parseTime(document.getElementById('fArrTime').value) || '00:00';
   const notes   = document.getElementById('fNotes').value.trim();
+  const priceRaw = document.getElementById('fPrice').value.trim();
+  const priceCur = document.getElementById('fPriceCur').value.trim().toUpperCase();
+  const priceTouched = (priceRaw + '|' + priceCur) !== window._priceInit;
+  let priceAmt = null;
+  if (priceTouched && priceRaw) {
+    const pp = parsePriceStr(priceRaw);
+    if (!pp) { toast(t('seg.price_invalid')); return; }
+    if (!/^[A-Z]{3}$/.test(priceCur)) { toast(t('seg.currency_invalid')); return; }
+    priceAmt = pp.amount;
+  }
   const body = {
     trip_id:          currentTrip ? currentTrip.id : null,
     type:             currentType,
@@ -4304,6 +4470,10 @@ async function saveSeg() {
         : {};
       const m = Object.assign({}, existing);
       if (notes) m.notes = notes; else delete m.notes;
+      if (priceTouched) {
+        if (priceRaw) { m.price_amount = priceAmt; m.price_currency = priceCur; m.price = fmtMoney(priceAmt, priceCur); }
+        else { delete m.price; delete m.price_amount; delete m.price_currency; }
+      }
       if (currentType === 'taxi') {
         const ph = document.getElementById('fTaxiPhone').value.trim();
         const dr = document.getElementById('fTaxiDriver').value.trim();
@@ -4320,6 +4490,9 @@ async function saveSeg() {
         if (room) m.room_type = room;
         delete m.address; // migrated to top-level field
       }
+      if (document.getElementById('fCancelled').checked) {
+        if (!m.cancelled) { m.cancelled = true; m.cancelled_at = new Date().toISOString(); }
+      } else { delete m.cancelled; delete m.cancelled_at; }
       return m;
     })(),
   };
@@ -4349,8 +4522,20 @@ async function saveSeg() {
 }
 
 // ── DELETE ────────────────────────────────────────────────────
+async function toggleCancelSeg(id) {
+  const s = (currentTrip.segments || []).find(x => x.id === id);
+  if (!s) return;
+  const meta = Object.assign({}, s.meta || {});
+  const nowCancelled = !meta.cancelled;
+  if (nowCancelled) { meta.cancelled = true; meta.cancelled_at = new Date().toISOString(); }
+  else { delete meta.cancelled; delete meta.cancelled_at; }
+  await fetch(`${API}/api/segments/${id}`, {method:'PATCH', credentials:'include', headers:H, body:JSON.stringify({meta})});
+  await selectTrip(currentTrip);
+  toast(t(nowCancelled ? 'seg.marked_cancelled' : 'seg.restored'));
+}
+
 async function deleteSeg(id) {
-  if (!confirm('Delete this segment?')) return;
+  if (!await appConfirm('Delete this segment?', t('timeline.delete_btn'))) return;
   await fetch(`${API}/api/segments/${id}`, {method:'DELETE', credentials:'include', headers:H});
   await selectTrip(currentTrip);
   toast('Segment deleted');
@@ -4718,7 +4903,7 @@ async function updateTrip() {
 }
 
 async function deleteTrip() {
-  if (!confirm(`Delete "${currentTrip.name}" and all its segments? This cannot be undone.`)) return;
+  if (!await appConfirm(`Delete "${currentTrip.name}" and all its segments? This cannot be undone.`, t('timeline.delete_btn'))) return;
   await fetch(`${API}/api/trips/${currentTrip.id}`, {method:'DELETE', credentials:'include', headers:H});
   closeEditTripModal();
   await loadTrips();

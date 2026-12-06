@@ -180,6 +180,12 @@
   "seg.timezone_dep": "Timezone (dep)",
   "seg.confirmation_ref": "Confirmation ref",
   "seg.notes_optional": "Notes (optional)",
+  "seg.price": "Price",
+  "seg.currency": "Currency",
+  "seg.price_hint": "Booking total: counted once per confirmation ref",
+  "seg.price_invalid": "Enter a valid amount",
+  "seg.currency_invalid": "Use a 3-letter currency code, e.g. CHF",
+  "trip.status_total": "💰 Total",
   "seg.phone": "Phone",
   "seg.get_directions": "Get directions",
   "seg.notes_more": "more",
@@ -379,5 +385,12 @@
   "settings.updates": "Updates from Eduardo",
   "settings.updates_hint": "Occasional notes about your trips and new features, at most one a week. You can reply to them, and the reply reaches me directly.",
   "settings.updates_toggle": "Send me updates",
-  "settings.updates_failed": "Could not save this setting"
+  "settings.updates_failed": "Could not save this setting",
+  "badge.cancelled": "Cancelled",
+  "timeline.cancel_btn": "Mark cancelled",
+  "timeline.restore_btn": "Restore",
+  "seg.marked_cancelled": "Marked as cancelled",
+  "seg.restored": "Segment restored",
+  "seg.mark_cancelled": "Mark as cancelled",
+  "timeline.overlap_hint": "Possible double booking: overlaps with ref {ref}. If this replaces it, mark the old one as cancelled."
 }

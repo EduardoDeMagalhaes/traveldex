@@ -180,6 +180,12 @@
   "seg.timezone_dep": "Zeitzone (Abflug)",
   "seg.confirmation_ref": "Buchungsreferenz",
   "seg.notes_optional": "Notizen (optional)",
+  "seg.price": "Preis",
+  "seg.currency": "Währung",
+  "seg.price_hint": "Buchungstotal: pro Buchungsreferenz einmal gezählt",
+  "seg.price_invalid": "Bitte einen gültigen Betrag eingeben",
+  "seg.currency_invalid": "3-stelliger Währungscode, z. B. CHF",
+  "trip.status_total": "💰 Gesamt",
   "seg.phone": "Telefon",
   "seg.get_directions": "Route anzeigen",
   "seg.notes_more": "mehr",
@@ -379,5 +385,12 @@
   "settings.updates": "Neuigkeiten von Eduardo",
   "settings.updates_hint": "Gelegentliche Hinweise zu deinen Reisen und neuen Funktionen, höchstens eine Mail pro Woche. Du kannst darauf antworten, die Antwort kommt direkt zu mir.",
   "settings.updates_toggle": "Updates per E-Mail erhalten",
-  "settings.updates_failed": "Einstellung konnte nicht gespeichert werden"
+  "settings.updates_failed": "Einstellung konnte nicht gespeichert werden",
+  "badge.cancelled": "Storniert",
+  "timeline.cancel_btn": "Als storniert markieren",
+  "timeline.restore_btn": "Wiederherstellen",
+  "seg.marked_cancelled": "Als storniert markiert",
+  "seg.restored": "Segment wiederhergestellt",
+  "seg.mark_cancelled": "Als storniert markieren",
+  "timeline.overlap_hint": "Mögliche Doppelbuchung: überschneidet sich mit Ref. {ref}. Falls diese sie ersetzt, markieren Sie die alte als storniert."
 }
