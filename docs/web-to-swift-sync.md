@@ -1,8 +1,8 @@
 # Web → Swift sync log
 
-**If you are a Claude session working on the Traveldex Swift/iOS app: read this file first, every session.** It's the running handoff channel from the web app (test.traveldex.ch / traveldex.ch) to the native client. There's no shared filesystem or shared repo between the two codebases (as of this writing), so this doc — plus the data files it references under `claude/i18n/` in the Traveldex Claude Project — is the source of truth for "what changed on web that the iOS app needs to know about, mirror, or consciously diverge from."
+**If you are a Claude session working on the Traveldex Swift/iOS app: read this file first, every session.** It's the running handoff channel from the web app (test.traveldex.ch / traveldex.ch, built in this claude.ai Project) to the native client. There's no shared filesystem or shared repo between the two codebases (as of this writing), so this doc — plus the data files it references under `claude/i18n/` in this Project — is the source of truth for "what changed on web that the iOS app needs to know about, mirror, or consciously diverge from."
 
-**Important, confirmed 2026-09-23:** a plain Claude Code CLI session (no claude.ai Project attachment) genuinely cannot read the Project or the files under `claude/i18n/` there — there's no tool that reaches them. If that's your situation, someone needs to paste this doc's content into your session directly (or, better, get you attached to the Project the way a claude.ai/Cowork session can be). **You don't need anything pasted for the actual translation data, though** — see the note below, it's self-serve.
+**Important, confirmed 2026-09-23:** a plain Claude Code CLI session (no claude.ai Project attachment) genuinely cannot read this doc or the files under `claude/i18n/` — there's no tool that reaches them. If that's your situation, someone needs to paste this doc's content into your session directly (or, better, get you attached to this Project the way a claude.ai/Cowork session can be). **You don't need anything pasted for the actual translation data, though** — see the note below, it's self-serve.
 
 No live session-to-session messaging exists between the two right now either way (checked via the agent-messaging tool). This doc is the durable channel regardless.
 
@@ -12,11 +12,11 @@ No live session-to-session messaging exists between the two right now either way
 
 ## 2026-09-23 (later) — Swift-side i18n work started; two open items surfaced
 
-A Claude Code session working on the Swift app independently began implementing localization: extracted the canonical EN/DE strings **directly from the live API** (`test.traveldex.ch`, not from the Project — see note below, this turned out to be the better approach), generated a 309-key String Catalog (`.xcstrings`), and tested how a server-chosen language actually resolves at runtime in Swift (`String(localized:locale:)` vs. loading the `de.lproj` bundle directly vs. `Bundle.main.localizations` — confirmed the server-chosen-language case needs the specific-bundle approach, not the default `String(localized:)`, which only respects the *device's* locale). Also correctly matched per-type field labels already defined on web (`type.hotel.carrier_lbl` = "Property"/"Unterkunft", `type.car.from_lbl` = "Pick-up"/"Abholung", etc.) rather than re-inventing labels for the same fields.
+A Claude Code session working on the Swift app independently began implementing localization: extracted the canonical EN/DE strings **directly from the live API** (`test.traveldex.ch`, not from this Project — see note below, this turned out to be the better approach), generated a 309-key String Catalog (`.xcstrings`), and tested how a server-chosen language actually resolves at runtime in Swift (`String(localized:locale:)` vs. loading the `de.lproj` bundle directly vs. `Bundle.main.localizations` — confirmed the server-chosen-language case needs the specific-bundle approach, not the default `String(localized:)`, which only respects the *device's* locale). Also correctly matched per-type field labels already defined on web (`type.hotel.carrier_lbl` = "Property"/"Unterkunft", `type.car.from_lbl` = "Pick-up"/"Abholung", etc.) rather than re-inventing labels for the same fields.
 
 Two things worth tracking here:
 
-1. **The data files under `claude/i18n/` in the Project don't need to be pasted or exported at all — they're already self-serve.** `static/locales/en.json`, `de.json`, and `_tight_budgets.json` are all directly fetchable, unauthenticated, from the live test server:
+1. **The data files under `claude/i18n/` in this Project don't need to be pasted or exported at all — they're already self-serve.** `static/locales/en.json`, `de.json`, and `_tight_budgets.json` are all directly fetchable, unauthenticated, from the live test server:
    - `https://test.traveldex.ch/locales/en.json`
    - `https://test.traveldex.ch/locales/de.json`
    - `https://test.traveldex.ch/locales/_tight_budgets.json`
@@ -35,7 +35,7 @@ Two things worth tracking here:
 
 - **Two languages so far: English (`en`, baseline/canonical) and German (`de`)**. Architecture is built to add more (see the process below), but only these two are wired in today.
 - **UI strings**: a flat key→string JSON dict per language, `{var}` placeholder interpolation, and pluralization via a `_one`/`_other` suffix convention (pluggable per-language rule, not just binary singular/plural — see `_PLURAL_RULES` in the web codebase if Swift needs the exact rule logic for a language with more plural categories, e.g. Polish/Russian/Arabic).
-- **The actual current EN and DE key/value sets are attached to the Project as data, and also directly fetchable from the live server** (see the entry above — prefer fetching live over the Project export):
+- **The actual current EN and DE key/value sets are attached to this Project as data, and also directly fetchable from the live server** (see the entry above — prefer fetching live over the Project export):
   - `claude/i18n/en.json` / `https://test.traveldex.ch/locales/en.json` — 309 keys, the canonical baseline. Every string in the app, keyed by dotted namespace (`nav.*`, `auth.*`, `type.*.label`, `landing.*`, etc.)
   - `claude/i18n/de.json` / `https://test.traveldex.ch/locales/de.json` — the German translations, same key set.
   - `claude/i18n/tight_budgets.json` / `https://test.traveldex.ch/locales/_tight_budgets.json` — a small manifest of UI slots that have a **real, confirmed layout constraint** (max character count) because a translation has actually broken the layout there before. Explained more below — this is relevant to Swift too, just via a different mechanism.
