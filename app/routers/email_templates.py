@@ -290,6 +290,16 @@ EMAIL_STRINGS["en"].update({
     "ingest.overlap_body": "The entries below look like a second booking of something you already have (same hotel and dates, or same flight), under a different reference. If the new one replaces the old one, forward the cancellation email here, or open Traveldex and mark the old one as cancelled. Nothing was cancelled automatically.",
     "ingest.overlap_text": "Possible double booking: {items}. If the new booking replaces the old one, forward the cancellation email here, or mark the old one as cancelled in Traveldex. Nothing was cancelled automatically.",
     "ingest.overlap_item": "{label}: new reference {new_ref}, existing reference {ref}",
+    "ingest.times_heading": "Flight times updated",
+    "ingest.times_body": "The airline changed these times. Traveldex now shows the new ones:",
+    "ingest.times_item": "{label}: {old} → {new}",
+    "ingest.times_src": "from a message dated {date}",
+    "ingest.times_pending": "proposed by the airline, not yet confirmed (a later booking or e-ticket will confirm it)",
+    "ingest.times_text": "Flight times updated: {items}.",
+    "ingest.kept_heading": "Newer times kept",
+    "ingest.kept_body": "Traveldex already has newer information than this message, so these times were not changed:",
+    "ingest.kept_item": "{label}: kept {kept} (this message shows {seen}{date_part})",
+    "ingest.kept_text": "Newer times kept, nothing changed: {items}.",
     "ingest.cancel_heading": "Marked as cancelled",
     "ingest.cancel_body1": "These bookings were cancelled, so Traveldex marked them as cancelled in your itinerary.",
     "ingest.cancel_body2": "They stay visible, struck through, and you will get no reminders or alerts for them. Delete them whenever you like.",
@@ -308,6 +318,16 @@ EMAIL_STRINGS["de"].update({
     "ingest.overlap_body": "Die folgenden Einträge sehen nach einer zweiten Buchung von etwas aus, das Sie schon haben (gleiches Hotel und gleiche Daten, oder gleicher Flug), mit einer anderen Referenz. Wenn die neue die alte ersetzt, leiten Sie die Stornierungs-E-Mail hierher weiter oder markieren Sie die alte in Traveldex als storniert. Es wurde nichts automatisch storniert.",
     "ingest.overlap_text": "Mögliche Doppelbuchung: {items}. Wenn die neue Buchung die alte ersetzt, leiten Sie die Stornierungs-E-Mail hierher weiter oder markieren Sie die alte in Traveldex als storniert. Es wurde nichts automatisch storniert.",
     "ingest.overlap_item": "{label}: neue Referenz {new_ref}, bestehende Referenz {ref}",
+    "ingest.times_heading": "Flugzeiten aktualisiert",
+    "ingest.times_body": "Die Airline hat diese Zeiten geändert. Traveldex zeigt jetzt die neuen:",
+    "ingest.times_item": "{label}: {old} → {new}",
+    "ingest.times_src": "aus einer Nachricht vom {date}",
+    "ingest.times_pending": "von der Airline vorgeschlagen, noch nicht bestätigt (eine spätere Buchung oder ein E-Ticket bestätigt sie)",
+    "ingest.times_text": "Flugzeiten aktualisiert: {items}.",
+    "ingest.kept_heading": "Neuere Zeiten beibehalten",
+    "ingest.kept_body": "Traveldex hat bereits neuere Informationen als diese Nachricht, daher wurden diese Zeiten nicht geändert:",
+    "ingest.kept_item": "{label}: beibehalten {kept} (diese Nachricht zeigt {seen}{date_part})",
+    "ingest.kept_text": "Neuere Zeiten beibehalten, nichts geändert: {items}.",
     "ingest.cancel_heading": "Als storniert markiert",
     "ingest.cancel_body1": "Diese Buchungen wurden storniert, daher hat Traveldex sie in Ihrem Reiseprogramm als storniert markiert.",
     "ingest.cancel_body2": "Sie bleiben sichtbar, durchgestrichen, und Sie erhalten dafür keine Erinnerungen oder Warnungen. Sie können sie jederzeit löschen.",
@@ -741,7 +761,8 @@ def send_assignment_email(to: str, subject: str, segments_data: list, trips_and_
 def send_ingest_reply(to: str, status: str, subject: str,
                       segments_data: list = None, trip_name: str = None,
                       error: str = None, trip_created: bool = False, lang: str = "en",
-                      check_segments: list = None, overlaps: list = None):
+                      check_segments: list = None, overlaps: list = None,
+                      time_changes: list = None, time_conflicts: list = None):
     """Reply to sender summarising what Traveldex did with their forwarded email."""
     lang = _norm_lang(lang)
     app_url = FRONTEND_URL
@@ -873,6 +894,42 @@ def send_ingest_reply(to: str, status: str, subject: str,
             )
             plain += "\n\n" + _t(lang, "ingest.poor_text",
                                    items="; ".join(f"{lbl} ({', '.join(m)})" for lbl, m in _poor))
+
+    if status in ("ok", "duplicate") and (time_changes or time_conflicts):
+        import html as _html
+        _li = lambda x: '<li style="padding:4px 0;font-size:14px;color:#3d5872;">' + x + "</li>"
+        if time_changes:
+            _items = []
+            for c in time_changes:
+                x = _t(lang, "ingest.times_item", label=c["label"], old=c["old"], new=c["new"])
+                if c.get("date"):
+                    x += " (" + _t(lang, "ingest.times_src", date=c["date"]) + ")"
+                if c.get("pending"):
+                    x += " – " + _t(lang, "ingest.times_pending")
+                _items.append(x)
+            if status == "duplicate":
+                heading = _t(lang, "ingest.times_heading")
+            body_html += (
+                '<p style="margin:20px 0 6px;font-size:15px;font-weight:600;color:#0a2540;">'
+                + _t(lang, "ingest.times_heading") + "</p>"
+                '<p style="margin:0 0 8px;font-size:14px;color:#3d5872;line-height:1.7;">'
+                + _t(lang, "ingest.times_body") + "</p>"
+                '<ul style="margin:0 0 8px;padding-left:20px;">' + "".join(_li(_html.escape(x)) for x in _items) + "</ul>"
+            )
+            plain = _t(lang, "ingest.times_text", items="; ".join(_items)) + "\n\n" + plain
+        if time_conflicts:
+            _kept = []
+            for c in time_conflicts:
+                _kept.append(_t(lang, "ingest.kept_item", label=c["label"], kept=c["kept"], seen=c["seen"],
+                                date_part=(", " + c["date"]) if c.get("date") else ""))
+            body_html += (
+                '<p style="margin:20px 0 6px;font-size:15px;font-weight:600;color:#0a2540;">'
+                + _t(lang, "ingest.kept_heading") + "</p>"
+                '<p style="margin:0 0 8px;font-size:14px;color:#3d5872;line-height:1.7;">'
+                + _t(lang, "ingest.kept_body") + "</p>"
+                '<ul style="margin:0 0 8px;padding-left:20px;">' + "".join(_li(_html.escape(x)) for x in _kept) + "</ul>"
+            )
+            plain += "\n\n" + _t(lang, "ingest.kept_text", items="; ".join(_kept))
 
     if status == "ok" and overlaps:
         _ov = [_t(lang, "ingest.overlap_item", label=o["label"], ref=o["ref"], new_ref=o.get("new_ref") or "—") for o in overlaps]

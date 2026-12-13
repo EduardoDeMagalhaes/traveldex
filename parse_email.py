@@ -238,6 +238,7 @@ def main():
         "from_address": from_address,
         "subject":      subject,
         "body_text":    full_text,
+        "sent_at":      str(msg.get("Date", "") or ""),
         "images":       images,
     }
 

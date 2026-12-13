@@ -538,13 +538,191 @@ def _seg_dict(e) -> dict:
             "carrier": e.carrier, "confirmation_ref": e.confirmation_ref,
             "cancelled": bool((getattr(e, "meta", None) or {}).get("cancelled"))}
 
-def _merge_duplicates(db, user_id: str, segments_data: list):
+# ── Order-independent flight-time merging ───────────────────────────────────
+# Every document that states flight times (confirmation, updated booking, e-ticket,
+# schedule-change notice) is a statement "as of the date it was sent". The newest
+# statement wins, whatever order the mails are forwarded in, so any subset of them
+# in any order converges to the same times. A schedule-change NOTICE is only a
+# proposal: its times are applied but flagged pending until a later booking/e-ticket.
+_MONTHS = {"jan":1,"feb":2,"fev":2,"mar":3,"mär":3,"mrz":3,"apr":4,"abr":4,"may":5,"mai":5,
+           "jun":6,"jul":7,"aug":8,"ago":8,"sep":9,"set":9,"oct":10,"okt":10,"out":10,
+           "nov":11,"dec":12,"dez":12}
+_TZ_ABBR = {"CEST":2,"CET":1,"EEST":3,"EET":2,"BST":1,"WEST":1,"WET":0,"UTC":0,"GMT":0,"Z":0}
+_DT_RX = _re.compile(r"(\d{1,2})\.?\s+([A-Za-zäÄ]{3,9})\.?,?\s+(\d{4})(?:,?\s+(?:at|um|à|às|a\s+las)\s+|,?\s+)(\d{1,2}):(\d{2})(?::(\d{2}))?(?:\s*([+-]\d{4}|[A-Z]{3,4}))?")
+_DT_US_RX = _re.compile(r"([A-Za-z]{3,9})\.?\s+(\d{1,2}),?\s+(\d{4}),?\s+(?:at\s+)?(\d{1,2}):(\d{2})(?::(\d{2}))?\s*([AaPp][Mm])?(?:\s*([+-]\d{4}|[A-Z]{3,4}))?")
+_FWD_RX = _re.compile(r"(begin forwarded message|forwarded message|original message|weitergeleitete nachricht|urspr[uü]ngliche nachricht|mensagem encaminhada|mensagem original)", _re.I)
+_DATE_LINE_RX = _re.compile(r"(?:^|\n|\s)(?:Date|Datum|Sent|Gesendet|Data|Enviada em|Enviado)\s*:\s*([^\n]{6,90})", _re.I)
+_NOTICE_RX = _re.compile(r"your itinerary has changed|changes? to your itinerary|please confirm: change|schedule change|flight time change|ihre reiseroute hat sich|altera[cç][aã]o de itiner", _re.I)
+_UPDATED_RX = _re.compile(r"your updated booking|rebooking confirmation|revised itinerary|ihre aktualisierte buchung", _re.I)
+_TIME_TYPES = ("flight", "train", "bus", "ferry")
+
+def _parse_loose_dt(s):
+    """Date string (mail header, or a forwarded-header line) -> naive UTC datetime, or None."""
+    if not s:
+        return None
+    s = str(s).strip()
+    m = _DT_RX.search(s)
+    parts = None
+    if m:
+        day, mon, year, hh, mm, ss, tzs = m.groups()
+        parts = (day, mon, year, hh, mm, ss, tzs)
+    else:
+        u = _DT_US_RX.search(s)
+        if u and _MONTHS.get(u.group(1)[:3].lower()):
+            mon, day, year, hh, mm, ss, ap, tzs = u.groups()
+            hh = int(hh)
+            if ap:
+                hh = hh % 12 + (12 if ap.lower() == "pm" else 0)
+            parts = (day, mon, year, hh, mm, ss, tzs)
+    if parts:
+        day, mon, year, hh, mm, ss, tzs = parts
+        mnum = _MONTHS.get(mon[:3].lower())
+        if mnum:
+            try:
+                d = _dt(int(year), mnum, int(day), int(hh), int(mm), int(ss or 0))
+            except ValueError:
+                return None
+            if tzs:
+                if tzs[0] in "+-":
+                    off = (int(tzs[1:3]) * 60 + int(tzs[3:5])) * (1 if tzs[0] == "+" else -1)
+                    return d - _td(minutes=off)
+                if tzs.upper() in _TZ_ABBR:
+                    return d - _td(hours=_TZ_ABBR[tzs.upper()])
+            try:
+                from zoneinfo import ZoneInfo
+                return d.replace(tzinfo=ZoneInfo("Europe/Zurich")).astimezone(_tz.utc).replace(tzinfo=None)
+            except Exception:
+                return d
+    try:
+        from email.utils import parsedate_to_datetime
+        d = parsedate_to_datetime(s)
+        if d is not None:
+            return d.astimezone(_tz.utc).replace(tzinfo=None) if d.tzinfo else d
+    except Exception:
+        pass
+    return None
+
+def _iso_s(d):
+    return d.strftime("%Y-%m-%dT%H:%M:%S")
+
+def _original_sent_at(body_text, header_date):
+    """-> (naive-UTC iso, source). Prefers the Date line of the forwarded airline mail
+    (when the user forwards an old mail, the forward's own date is meaningless),
+    then the mail's Date header, then now."""
+    t = body_text or ""
+    m = _FWD_RX.search(t)
+    if m:
+        lm = _DATE_LINE_RX.search(t[m.end(): m.end() + 1500])
+        if lm:
+            d = _parse_loose_dt(lm.group(1))
+            if d:
+                return _iso_s(d), "forwarded"
+    d = _parse_loose_dt(header_date)
+    if d:
+        return _iso_s(d), "header"
+    return _iso_s(_dt.now(_tz.utc).replace(tzinfo=None)), "now"
+
+def _time_ctx(subject, body_text, header_date):
+    head = f"{subject or ''}\n{(body_text or '')[:1500]}"
+    kind = "notice" if _NOTICE_RX.search(head) else "state"
+    sent, src = _original_sent_at(body_text, header_date)
+    return {"kind": kind, "sent_at": sent, "sent_src": src,
+            "force_sched": kind == "notice" or bool(_UPDATED_RX.search(head)),
+            "time_changes": [], "time_conflicts": []}
+
+def _real_time(v):
+    s = str(v or "")
+    return len(s) >= 16 and s[10:11] == "T" and s[11:16] != "00:00"
+
+def _norm_stamp(s):
+    if not s:
+        return None
+    m = _re.match(r"(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}:\d{2})", str(s))
+    return f"{m.group(1)}T{m.group(2)}" if m else None
+
+def _stamp_of(hit, meta):
+    """When the currently stored times were last stated. Segments from before this
+    feature have no stamp: fall back to their last change, else their creation."""
+    st = _norm_stamp(meta.get("times_stamp"))
+    if st:
+        return st
+    pt = meta.get("previous_times") or []
+    if pt and pt[-1].get("changed_at"):
+        return _norm_stamp(pt[-1]["changed_at"])
+    ca = getattr(hit, "created_at", None)
+    return _norm_stamp(ca.isoformat()) if ca else None
+
+def _fmt_span(dep, arr):
+    d, a = str(dep or ""), str(arr or "")
+    out = f"{d[8:10]}.{d[5:7]}. {d[11:16]}" if len(d) >= 16 else "?"
+    if len(a) >= 16:
+        out += "–" + a[11:16] + (f" ({a[8:10]}.{a[5:7]}.)" if a[:10] != d[:10] else "")
+    return out
+
+def _seg_label(hit):
+    m = hit.meta or {}
+    fn = m.get("flight_number") or m.get("flight_iata") or hit.carrier or ""
+    return f"{fn} {hit.origin}→{hit.destination}".strip()
+
+def _disp_date(stamp, ctx):
+    if not stamp or ctx.get("sent_src") == "now":
+        return ""
+    return f"{stamp[8:10]}.{stamp[5:7]}.{stamp[:4]}"
+
+def _apply_times(hit, seg, meta, ctx):
+    """Apply the incoming times to a matched transport segment if (and only if) this
+    document is newer than what is stored. Returns True when times changed."""
+    if _dn(hit.type) not in _TIME_TYPES:
+        return False
+    rn, ro = _dn(seg.get("confirmation_ref")), _dn(hit.confirmation_ref)
+    if not rn or rn != ro:        # only a strong match (same booking ref) may move times
+        return False
+    new = {f: seg.get(f) for f in ("departs_at", "arrives_at") if _real_time(seg.get(f))}
+    diff = {f: v for f, v in new.items() if str(v)[:16] != str(getattr(hit, f) or "")[:16]}
+    kind, stamp = ctx.get("kind", "state"), ctx.get("sent_at")
+    cur_stamp, cur_kind = _stamp_of(hit, meta), meta.get("times_kind")
+    old_dep, old_arr = hit.departs_at, hit.arrives_at
+    if not diff:
+        # same times: a newer booking/e-ticket confirms them (clears a pending proposal)
+        if kind == "state" and stamp and (not cur_stamp or stamp > cur_stamp):
+            meta["times_stamp"], meta["times_kind"], meta["times_pending"] = stamp, "state", False
+        return False
+    newer = bool(stamp) and (not cur_stamp or stamp > cur_stamp)
+    tie_wins = bool(stamp) and stamp == cur_stamp and kind == "state" and cur_kind == "notice"
+    if not (newer or tie_wins):
+        ctx["time_conflicts"].append({"label": _seg_label(hit), "kept": _fmt_span(old_dep, old_arr),
+                                      "seen": _fmt_span(seg.get("departs_at") if "departs_at" in new else old_dep,
+                                                        seg.get("arrives_at") if "arrives_at" in new else old_arr),
+                                      "date": _disp_date(stamp, ctx)})
+        return False
+    chg = {}
+    for f, v in diff.items():
+        chg[f] = getattr(hit, f)
+        setattr(hit, f, v)
+    hist = list(meta.get("previous_times") or [])
+    hist.append({**chg, "changed_at": _dt.now(_tz.utc).isoformat(), "source_stamp": stamp, "kind": kind})
+    meta["previous_times"] = hist
+    meta["schedule_changed"] = True
+    meta["times_stamp"], meta["times_kind"], meta["times_pending"] = stamp, kind, (kind == "notice")
+    ctx["time_changes"].append({"label": _seg_label(hit), "old": _fmt_span(old_dep, old_arr),
+                                "new": _fmt_span(hit.departs_at, hit.arrives_at),
+                                "pending": kind == "notice", "date": _disp_date(stamp, ctx)})
+    return True
+
+def _merge_duplicates(db, user_id: str, segments_data: list, ctx=None):
     """Returns (new_segments, dup_incoming, dup_existing). Existing segments that
     match an incoming one are updated in place (empty fields filled, meta merged,
     confirmed flag raised); only genuinely new segments are returned for creation."""
     existing_all = (db.query(Segment).join(Trip, Segment.trip_id == Trip.id)
                     .filter(Trip.user_id == user_id).all())
     new_list, dup_in, dup_ex = [], [], []
+    if ctx is None:
+        ctx = _time_ctx("", "", None)
+    if ctx.get("force_sched"):
+        # airline change/updated-booking mail: let the same booking ref + route match across days
+        for _s in segments_data:
+            if _dn(_s.get("type")) in _TIME_TYPES:
+                _s["schedule_change"] = True
     for seg in segments_data:
         hit = next((e for e in existing_all if _seg_matches(e, seg)), None)
         if seg.get("cancelled"):
@@ -581,21 +759,10 @@ def _merge_duplicates(db, user_id: str, segments_data: list):
             _m.setdefault("flight_number", _m["flight_iata"])
             if _m.get("enrich_status") == "needs_flight_number":
                 _m.pop("enrich_status", None); _m.pop("enrich_reason", None)
-        if seg.get("schedule_change"):
-            _chg = {}
-            for _f in ("departs_at", "arrives_at"):
-                _nv = seg.get(_f)
-                if _nv and str(_nv)[:16] != str(getattr(hit, _f) or "")[:16]:
-                    _chg[_f] = getattr(hit, _f)
-                    setattr(hit, _f, _nv)
-            if _chg:
-                _hist = list(_m.get("previous_times") or [])
-                _hist.append({**_chg, "changed_at": _dt.now(_tz.utc).isoformat()})
-                _m["previous_times"] = _hist
-                _m["schedule_changed"] = True
-                for _k in ("enrich_status", "enrich_reason"):
-                    if _m.get(_k) == "needs_flight_number" and _m.get("flight_iata"):
-                        _m.pop(_k, None)
+        if _apply_times(hit, seg, _m, ctx):
+            for _k in ("enrich_status", "enrich_reason"):
+                if _m.get(_k) == "needs_flight_number" and _m.get("flight_iata"):
+                    _m.pop(_k, None)
         # a cabin name stored as carrier ("Economy Comfort") is replaced by "Airline + number"
         _nc = seg.get("carrier") or ""
         if _nc and hit.carrier and not any(ch.isdigit() for ch in hit.carrier) \
@@ -686,6 +853,7 @@ class IngestRequest(BaseModel):
     from_address: str
     subject: str
     body_text: str
+    sent_at: Optional[str] = None  # Date header of the received mail (the forwarding mail)
     trip_id: Optional[str] = None
     images: Optional[List[str]] = None  # data-URI strings, e.g. "data:image/jpeg;base64,..."
 
@@ -880,7 +1048,8 @@ def ingest_email(body: IngestRequest, bg: BackgroundTasks, db: Session = Depends
         raw.parse_status = "no_segments"; db.commit()
         send_ingest_reply(sender_clean, "no_segments", body.subject, lang=user.get("language") or "en")
         return IngestResponse(ok=True, message_id=body.message_id, parse_status="no_segments", segments_created=0)
-    segments_data, _dup_in, _dup_ex = _merge_duplicates(db, user["id"], segments_data)
+    _ctx = _time_ctx(body.subject, body.body_text, body.sent_at)
+    segments_data, _dup_in, _dup_ex = _merge_duplicates(db, user["id"], segments_data, ctx=_ctx)
     for _e in _dup_ex:
         if not (_e.meta or {}).get("cancelled"):
             schedule_enrich(bg, _e.id)
@@ -893,7 +1062,8 @@ def ingest_email(body: IngestRequest, bg: BackgroundTasks, db: Session = Depends
         raw.parse_status = "duplicate"; raw.trip_id = _dup_ex[0].trip_id; db.commit()
         _tn = db.query(Trip).filter(Trip.id == _dup_ex[0].trip_id).first()
         send_ingest_reply(sender_clean, "duplicate", body.subject, segments_data=_dup_in, check_segments=[_seg_dict(_e) for _e in _dup_ex],
-                          trip_name=_tn.name if _tn else None, lang=user.get("language") or "en")
+                          trip_name=_tn.name if _tn else None, lang=user.get("language") or "en",
+                          time_changes=_ctx.get("time_changes"), time_conflicts=_ctx.get("time_conflicts"))
         return IngestResponse(ok=True, message_id=body.message_id, trip_id=_dup_ex[0].trip_id,
                               parse_status="duplicate", segments_updated=len(_dup_ex))
     try:
@@ -943,6 +1113,7 @@ def ingest_email(body: IngestRequest, bg: BackgroundTasks, db: Session = Depends
             trip_created=trip_created,
             lang=user.get("language") or "en",
             overlaps=_overlap_peers(db, user["id"], segments_data),
+            time_changes=_ctx.get("time_changes"), time_conflicts=_ctx.get("time_conflicts"),
         )
         return IngestResponse(ok=True, message_id=body.message_id, trip_id=trip_id, segments_created=created)
     except Exception as e:
@@ -1151,7 +1322,8 @@ async def upload_pdf(
         raw.parse_status = "no_segments"; db.commit()
         return IngestResponse(ok=True, message_id=message_id, parse_status="no_segments", segments_created=0)
 
-    segments_data, _dup_in, _dup_ex = _merge_duplicates(db, user["id"], segments_data)
+    _ctx = _time_ctx("", "", None)  # upload: no mail date, treated as sent now
+    segments_data, _dup_in, _dup_ex = _merge_duplicates(db, user["id"], segments_data, ctx=_ctx)
     for _e in _dup_ex:
         if not (_e.meta or {}).get("cancelled"):
             schedule_enrich(bg, _e.id)
@@ -1164,7 +1336,8 @@ async def upload_pdf(
         raw.parse_status = "duplicate"; raw.trip_id = _dup_ex[0].trip_id; db.commit()
         _tn = db.query(Trip).filter(Trip.id == _dup_ex[0].trip_id).first()
         send_ingest_reply(to=user["email"], status="duplicate", subject=f"PDF upload: {file.filename}", segments_data=_dup_in, check_segments=[_seg_dict(_e) for _e in _dup_ex],
-                          trip_name=_tn.name if _tn else None, lang=user.get("language") or "en")
+                          trip_name=_tn.name if _tn else None, lang=user.get("language") or "en",
+                          time_changes=_ctx.get("time_changes"), time_conflicts=_ctx.get("time_conflicts"))
         return IngestResponse(ok=True, message_id=message_id, trip_id=_dup_ex[0].trip_id,
                               parse_status="duplicate", segments_updated=len(_dup_ex))
 
@@ -1202,6 +1375,7 @@ async def upload_pdf(
         trip_name=trip_obj.name if trip_obj else None,
         lang=user.get("language") or "en",
         overlaps=_overlap_peers(db, user["id"], segments_data),
+            time_changes=_ctx.get("time_changes"), time_conflicts=_ctx.get("time_conflicts"),
     )
 
     return IngestResponse(ok=True, message_id=message_id, trip_id=trip_id, trip_created=trip_created, segments_created=created)
@@ -1299,7 +1473,8 @@ async def upload_image(
         raw.parse_status = "no_segments"; db.commit()
         return IngestResponse(ok=True, message_id=message_id, parse_status="no_segments", segments_created=0)
 
-    segments_data, _dup_in, _dup_ex = _merge_duplicates(db, user["id"], segments_data)
+    _ctx = _time_ctx("", "", None)  # upload: no mail date, treated as sent now
+    segments_data, _dup_in, _dup_ex = _merge_duplicates(db, user["id"], segments_data, ctx=_ctx)
     for _e in _dup_ex:
         if not (_e.meta or {}).get("cancelled"):
             schedule_enrich(bg, _e.id)
@@ -1312,7 +1487,8 @@ async def upload_image(
         raw.parse_status = "duplicate"; raw.trip_id = _dup_ex[0].trip_id; db.commit()
         _tn = db.query(Trip).filter(Trip.id == _dup_ex[0].trip_id).first()
         send_ingest_reply(to=user["email"], status="duplicate", subject=subject, segments_data=_dup_in, check_segments=[_seg_dict(_e) for _e in _dup_ex],
-                          trip_name=_tn.name if _tn else None, lang=user.get("language") or "en")
+                          trip_name=_tn.name if _tn else None, lang=user.get("language") or "en",
+                          time_changes=_ctx.get("time_changes"), time_conflicts=_ctx.get("time_conflicts"))
         return IngestResponse(ok=True, message_id=message_id, trip_id=_dup_ex[0].trip_id,
                               parse_status="duplicate", segments_updated=len(_dup_ex))
 
@@ -1346,6 +1522,7 @@ async def upload_image(
         trip_name=trip_obj.name if trip_obj else None,
         lang=user.get("language") or "en",
         overlaps=_overlap_peers(db, user["id"], segments_data),
+            time_changes=_ctx.get("time_changes"), time_conflicts=_ctx.get("time_conflicts"),
     )
 
     return IngestResponse(ok=True, message_id=message_id, trip_id=trip_id, trip_created=trip_created, segments_created=created)
