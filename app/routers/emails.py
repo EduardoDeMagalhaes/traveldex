@@ -704,10 +704,51 @@ def _apply_times(hit, seg, meta, ctx):
     meta["previous_times"] = hist
     meta["schedule_changed"] = True
     meta["times_stamp"], meta["times_kind"], meta["times_pending"] = stamp, kind, (kind == "notice")
-    ctx["time_changes"].append({"label": _seg_label(hit), "old": _fmt_span(old_dep, old_arr),
-                                "new": _fmt_span(hit.departs_at, hit.arrives_at),
-                                "pending": kind == "notice", "date": _disp_date(stamp, ctx)})
+    _chg = {"label": _seg_label(hit), "old": _fmt_span(old_dep, old_arr),
+            "new": _fmt_span(hit.departs_at, hit.arrives_at),
+            "pending": kind == "notice", "date": _disp_date(stamp, ctx)}
+    ctx["time_changes"].append(_chg)
+    ctx.setdefault("_moved", []).append((hit, old_dep, old_arr, _chg))
     return True
+
+_XFER_TYPES = ("car", "taxi")
+
+def _pt(v):
+    """'2026-12-19T18:00:00' -> naive datetime (minute precision), or None."""
+    s = str(v or "")
+    try:
+        return _dt.strptime(s[:16], "%Y-%m-%dT%H:%M") if _real_time(s) else None
+    except ValueError:
+        return None
+
+def _transfer_notes(existing_all, moved):
+    """For every flight whose times just changed: car/taxi segments of the same trip that
+    were planned around the OLD times (pickup at the old arrival, or a ride to the airport
+    before the old departure). Warn only, never move anything."""
+    for hit, o_dep, o_arr, chg in moved:
+        od, nd, oa, na = _pt(o_dep), _pt(hit.departs_at), _pt(o_arr), _pt(hit.arrives_at)
+        notes = []
+        for e in existing_all:
+            if e is hit or e.trip_id != hit.trip_id or _dn(e.type) not in _XFER_TYPES:
+                continue
+            if (e.meta or {}).get("cancelled"):
+                continue
+            pu = _pt(e.departs_at)
+            if not pu:
+                continue
+            tl = str(e.carrier or e.origin or "").strip() or _dn(e.type)
+            if len(tl) > 40:
+                tl = tl[:38].rsplit(" ", 1)[0] + "…"
+            when = _fmt_span(e.departs_at, None)
+            if oa and na and oa != na and oa - _td(hours=1) <= pu <= oa + _td(hours=4):
+                if pu < na + _td(minutes=20) or abs(pu - oa) <= _td(minutes=90):
+                    notes.append({"kind": "arr", "tlabel": tl, "when": when,
+                                  "old": o_arr[11:16], "new": str(hit.arrives_at)[11:16]})
+            if od and nd and od != nd and od - _td(hours=6) <= pu <= od:
+                notes.append({"kind": "dep", "tlabel": tl, "when": when,
+                              "old": o_dep[11:16], "new": str(hit.departs_at)[11:16]})
+        if notes:
+            chg["transfers"] = notes
 
 def _merge_duplicates(db, user_id: str, segments_data: list, ctx=None):
     """Returns (new_segments, dup_incoming, dup_existing). Existing segments that
@@ -775,6 +816,11 @@ def _merge_duplicates(db, user_id: str, segments_data: list, ctx=None):
         dup_in.append(seg); dup_ex.append(hit)
     if dup_ex:
         db.flush()
+    if ctx.get("_moved"):
+        try:
+            _transfer_notes(existing_all, ctx["_moved"])
+        except Exception:      # a warning must never break an ingest
+            pass
     return new_list, dup_in, dup_ex
 
 def find_best_trip(db, segments, user_id: str = None):

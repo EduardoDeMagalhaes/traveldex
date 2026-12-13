@@ -296,6 +296,8 @@ EMAIL_STRINGS["en"].update({
     "ingest.times_src": "from a message dated {date}",
     "ingest.times_pending": "proposed by the airline, not yet confirmed (a later booking or e-ticket will confirm it)",
     "ingest.times_text": "Flight times updated: {items}.",
+    "ingest.xfer_arr": "Check your transfer ({tlabel}) at {when}: the flight now arrives at {new} (was {old}).",
+    "ingest.xfer_dep": "Check your transfer ({tlabel}) at {when}: the flight now departs at {new} (was {old}).",
     "ingest.kept_heading": "Newer times kept",
     "ingest.kept_body": "Traveldex already has newer information than this message, so these times were not changed:",
     "ingest.kept_item": "{label}: kept {kept} (this message shows {seen}{date_part})",
@@ -324,6 +326,8 @@ EMAIL_STRINGS["de"].update({
     "ingest.times_src": "aus einer Nachricht vom {date}",
     "ingest.times_pending": "von der Airline vorgeschlagen, noch nicht bestätigt (eine spätere Buchung oder ein E-Ticket bestätigt sie)",
     "ingest.times_text": "Flugzeiten aktualisiert: {items}.",
+    "ingest.xfer_arr": "Bitte Transfer prüfen ({tlabel}) um {when}: Der Flug landet jetzt um {new} (vorher {old}).",
+    "ingest.xfer_dep": "Bitte Transfer prüfen ({tlabel}) um {when}: Der Flug startet jetzt um {new} (vorher {old}).",
     "ingest.kept_heading": "Neuere Zeiten beibehalten",
     "ingest.kept_body": "Traveldex hat bereits neuere Informationen als diese Nachricht, daher wurden diese Zeiten nicht geändert:",
     "ingest.kept_item": "{label}: beibehalten {kept} (diese Nachricht zeigt {seen}{date_part})",
@@ -906,6 +910,9 @@ def send_ingest_reply(to: str, status: str, subject: str,
                     x += " (" + _t(lang, "ingest.times_src", date=c["date"]) + ")"
                 if c.get("pending"):
                     x += " – " + _t(lang, "ingest.times_pending")
+                for _n in c.get("transfers") or []:
+                    x += " ⚠ " + _t(lang, "ingest.xfer_" + _n["kind"], tlabel=_n["tlabel"], when=_n["when"],
+                                    old=_n["old"], new=_n["new"])
                 _items.append(x)
             if status == "duplicate":
                 heading = _t(lang, "ingest.times_heading")
