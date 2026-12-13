@@ -138,6 +138,7 @@ def run(db, now=None, dry_run=False, only_email=None, to_override=None) -> list[
                 text("SELECT type, departs_at, departs_tz, origin, destination, carrier, meta "
                      "FROM segments WHERE trip_id = :t AND departs_at IS NOT NULL"),
                 {"t": trip["id"]}).mappings().fetchall()
+            segs = [s for s in segs if not _meta(s.get("meta")).get("cancelled")]
             first = first_departure(segs)
             if not first:
                 continue

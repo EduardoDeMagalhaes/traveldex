@@ -1,6 +1,12 @@
 """
 parse_assist.py — /api/parse/assist/edit, /api/parse/assist/trip
 """
+from app.services.models import CHAT_MODEL, REASONING_EFFORT
+
+
+def _effort() -> dict:
+    """reasoning_effort only when the configured model takes one."""
+    return {"reasoning_effort": REASONING_EFFORT} if REASONING_EFFORT else {}
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from pydantic import BaseModel
@@ -70,7 +76,7 @@ Respond ONLY with the JSON object, no markdown fences."""
 
     try:
         r = client.chat.completions.create(
-            model="gpt-4o", temperature=0,
+            model=CHAT_MODEL, **_effort(), temperature=0,
             messages=[{"role": "system", "content": system}] + messages,
             response_format={"type": "json_object"},
         )
@@ -111,7 +117,7 @@ Respond ONLY with the JSON object."""
 
     try:
         r = client.chat.completions.create(
-            model="gpt-4o", temperature=0,
+            model=CHAT_MODEL, **_effort(), temperature=0,
             messages=[
                 {"role": "system", "content": system},
                 {"role": "user", "content": body.message}

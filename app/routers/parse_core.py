@@ -4,10 +4,12 @@ parse_core.py — Shared constants, clients, and utility functions for parse rou
 No FastAPI router here — imported by parse_dialog, parse_assist, parse_planner, parse_connect.
 """
 from openai import OpenAI
+from app.services.llm_meter import meter
 import os, json, re, httpx
 from sqlalchemy import text
 
 client = OpenAI(api_key=os.getenv("OPENAI_API_KEY"))
+client = meter(client, "parse")
 AVIATIONSTACK_BASE = "http://api.aviationstack.com/v1/flights"
 
 

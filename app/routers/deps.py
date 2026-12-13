@@ -58,3 +58,33 @@ def get_current_user_optional(request: Request, db: Session = Depends(get_db)):
         return get_current_user(request, db)
     except HTTPException:
         return None
+
+
+def sender_matches(from_address: str | None, addresses) -> bool:
+    """Whether a raw email's From line is one of these addresses.
+
+    raw_emails stores both bare addresses ("a@b.com") and display form
+    ("Name <a@b.com>"), so neither equality nor a plain substring test is enough on
+    its own. Substring matching is the dangerous one: a user whose address is a tail
+    of someone else's ("o@traveldex.ch" inside "eduardo@traveldex.ch") would match
+    their mail, so the address must stand alone or sit inside angle brackets.
+    """
+    sender = (from_address or "").strip().lower()
+    if not sender:
+        return False
+    for address in addresses:
+        a = (address or "").strip().lower()
+        if not a:
+            continue
+        if sender == a or f"<{a}>" in sender:
+            return True
+    return False
+
+
+def verified_addresses(db, user: dict) -> set:
+    """The caller's own address plus every source address they have verified."""
+    from sqlalchemy import text as _t
+    rows = db.execute(_t(
+        "SELECT email FROM user_source_emails WHERE user_id = :u AND status = 'verified'"
+    ), {"u": user["id"]}).fetchall()
+    return {user["email"]} | {r[0] for r in rows}

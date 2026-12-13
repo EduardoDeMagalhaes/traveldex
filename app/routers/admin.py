@@ -183,3 +183,64 @@ async def language_wishes(admin=Depends(require_admin), db: Session = Depends(ge
         .all()
     )
     return [{"language_code": r[0], "language_name": r[1], "count": r[2]} for r in rows]
+
+
+@router.get("/llm-usage")
+async def llm_usage(days: int = 30, admin=Depends(require_admin)):
+    """What the language model has cost, by day and by what asked for it.
+
+    Read from the meter's own database rather than the app's — see
+    services/llm_meter for why they are separate. Returns zeros rather than an
+    error when nothing has been recorded yet, so a fresh deployment is not
+    indistinguishable from a broken one.
+    """
+    import sqlite3
+    from datetime import datetime, timedelta, timezone
+    from app.services.llm_meter import DB_PATH, PRICES
+
+    since = (datetime.now(timezone.utc) - timedelta(days=max(1, days))).isoformat()
+    empty = {"days": days, "since": since, "total_usd": 0.0, "total_calls": 0,
+             "by_feature": [], "by_day": [], "by_model": [], "unpriced_models": []}
+    try:
+        conn = sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True, timeout=5)
+    except sqlite3.OperationalError:
+        return empty
+    try:
+        conn.row_factory = sqlite3.Row
+        def rows(sql):
+            try:
+                return [dict(r) for r in conn.execute(sql, (since,)).fetchall()]
+            except sqlite3.OperationalError:
+                return []
+
+        by_feature = rows("""SELECT feature, COUNT(*) calls, SUM(total_tokens) tokens,
+                                    ROUND(SUM(cost_usd), 4) usd
+                               FROM llm_usage WHERE called_at >= ?
+                              GROUP BY feature ORDER BY usd DESC""")
+        by_day = rows("""SELECT substr(called_at, 1, 10) day, COUNT(*) calls,
+                                ROUND(SUM(cost_usd), 4) usd
+                           FROM llm_usage WHERE called_at >= ?
+                          GROUP BY day ORDER BY day DESC""")
+        by_model = rows("""SELECT model, COUNT(*) calls, SUM(total_tokens) tokens,
+                                  ROUND(SUM(cost_usd), 4) usd
+                             FROM llm_usage WHERE called_at >= ?
+                            GROUP BY model ORDER BY usd DESC""")
+        errors = rows("SELECT COUNT(*) n FROM llm_usage WHERE called_at >= ? AND status != 'ok'")
+
+        # A model with no price yields tokens but no cost; say so rather than
+        # letting the total quietly understate the bill.
+        unpriced = [m["model"] for m in by_model if m["model"] not in PRICES]
+
+        return {
+            "days": days,
+            "since": since,
+            "total_usd": round(sum((f["usd"] or 0) for f in by_feature), 4),
+            "total_calls": sum(f["calls"] for f in by_feature),
+            "failed_calls": (errors[0]["n"] if errors else 0),
+            "by_feature": by_feature,
+            "by_day": by_day,
+            "by_model": by_model,
+            "unpriced_models": unpriced,
+        }
+    finally:
+        conn.close()

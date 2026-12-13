@@ -1,6 +1,12 @@
 """
 parse_planner.py — /api/parse/plan (AI trip planner)
 """
+from app.services.models import CHAT_MODEL, REASONING_EFFORT
+
+
+def _effort() -> dict:
+    """reasoning_effort only when the configured model takes one."""
+    return {"reasoning_effort": REASONING_EFFORT} if REASONING_EFFORT else {}
 from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks
 from sqlalchemy.orm import Session
 from pydantic import BaseModel
@@ -92,7 +98,7 @@ async def plan_trip(body: PlanRequest, bg: BackgroundTasks, db: Session = Depend
     messages = list(body.history) + [{"role": "user", "content": body.message}]
 
     r = client.chat.completions.create(
-        model="gpt-4o", temperature=0,
+        model=CHAT_MODEL, **_effort(), temperature=0,
         messages=[{"role": "system", "content": SYSTEM_PLANNER}] + messages,
         response_format={"type": "json_object"},
     )

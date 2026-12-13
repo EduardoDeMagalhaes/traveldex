@@ -29,6 +29,8 @@ def notify_segment_change(db, segment, before: dict, after: dict) -> None:
     it, or a flaky APNs connection would start rolling back good data.
     """
     try:
+        if (after or {}).get("cancelled") or (before or {}).get("cancelled"):
+            return
         owner = _owner(db, segment)
         if not owner:
             return
@@ -50,6 +52,12 @@ def notify_segment_change(db, segment, before: dict, after: dict) -> None:
                 tokens = [d["token"] for d in devices
                           if (d.get("environment") or "production") == environment]
                 if not tokens:
+                    continue
+                if not apns.supports(environment):
+                    # Expected with a topic-specific key: debug builds register against
+                    # the sandbox and simply cannot be reached by a production-only key.
+                    log.info("skipping %d %s token(s): key does not cover that environment",
+                             len(tokens), environment)
                     continue
                 results = apns.send(
                     tokens, alert["title"], alert["body"],

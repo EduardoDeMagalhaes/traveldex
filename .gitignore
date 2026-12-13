@@ -21,3 +21,7 @@ logs/service.log
 *.bak-*
 .review-backups/
 !static/js/i18n.js
+
+# Apple push keys never go in git
+AuthKey_*.p8
+*.p8

@@ -286,6 +286,17 @@ EMAIL_STRINGS["en"].update({
     "ingest.dup_body2":    "Any new details from this message were merged into the existing entries.",
     "ingest.dup_text":     "These bookings were already in Traveldex, so nothing was added twice. Any new details were merged into the existing entries.\n\nOpen your itinerary: {app_url}\n\n— Traveldex",
     "ingest.dup_footnote": "You're receiving this because you sent a travel confirmation to Traveldex.",
+    "ingest.overlap_heading": "Possible double booking",
+    "ingest.overlap_body": "The entries below look like a second booking of something you already have (same hotel and dates, or same flight), under a different reference. If the new one replaces the old one, forward the cancellation email here, or open Traveldex and mark the old one as cancelled. Nothing was cancelled automatically.",
+    "ingest.overlap_text": "Possible double booking: {items}. If the new booking replaces the old one, forward the cancellation email here, or mark the old one as cancelled in Traveldex. Nothing was cancelled automatically.",
+    "ingest.overlap_item": "{label}: new reference {new_ref}, existing reference {ref}",
+    "ingest.cancel_heading": "Marked as cancelled",
+    "ingest.cancel_body1": "These bookings were cancelled, so Traveldex marked them as cancelled in your itinerary.",
+    "ingest.cancel_body2": "They stay visible, struck through, and you will get no reminders or alerts for them. Delete them whenever you like.",
+    "ingest.cancel_text": "These bookings were cancelled, so Traveldex marked them as cancelled in your itinerary. They stay visible, struck through, and you will get no reminders or alerts for them.\n\nOpen your itinerary: {app_url}\n\n— Traveldex",
+    "ingest.cu_heading": "Cancellation received",
+    "ingest.cu_body": "This message says a booking was cancelled, but that booking is not in Traveldex, so there was nothing to change.",
+    "ingest.cu_text": "This message says a booking was cancelled, but that booking is not in Traveldex, so there was nothing to change.\n\nOpen your itinerary: {app_url}\n\n— Traveldex",
 })
 EMAIL_STRINGS["de"].update({
     "ingest.dup_heading":  "Bereits in Ihrem Reiseprogramm",
@@ -293,6 +304,17 @@ EMAIL_STRINGS["de"].update({
     "ingest.dup_body2":    "Neue Details aus dieser Nachricht wurden in die bestehenden Einträge übernommen.",
     "ingest.dup_text":     "Diese Buchungen waren bereits in Traveldex, daher wurde nichts doppelt hinzugefügt. Neue Details wurden in die bestehenden Einträge übernommen.\n\nReiseprogramm öffnen: {app_url}\n\n— Traveldex",
     "ingest.dup_footnote": "Sie erhalten diese Nachricht, weil Sie eine Reisebestätigung an Traveldex gesendet haben.",
+    "ingest.overlap_heading": "Mögliche Doppelbuchung",
+    "ingest.overlap_body": "Die folgenden Einträge sehen nach einer zweiten Buchung von etwas aus, das Sie schon haben (gleiches Hotel und gleiche Daten, oder gleicher Flug), mit einer anderen Referenz. Wenn die neue die alte ersetzt, leiten Sie die Stornierungs-E-Mail hierher weiter oder markieren Sie die alte in Traveldex als storniert. Es wurde nichts automatisch storniert.",
+    "ingest.overlap_text": "Mögliche Doppelbuchung: {items}. Wenn die neue Buchung die alte ersetzt, leiten Sie die Stornierungs-E-Mail hierher weiter oder markieren Sie die alte in Traveldex als storniert. Es wurde nichts automatisch storniert.",
+    "ingest.overlap_item": "{label}: neue Referenz {new_ref}, bestehende Referenz {ref}",
+    "ingest.cancel_heading": "Als storniert markiert",
+    "ingest.cancel_body1": "Diese Buchungen wurden storniert, daher hat Traveldex sie in Ihrem Reiseprogramm als storniert markiert.",
+    "ingest.cancel_body2": "Sie bleiben sichtbar, durchgestrichen, und Sie erhalten dafür keine Erinnerungen oder Warnungen. Sie können sie jederzeit löschen.",
+    "ingest.cancel_text": "Diese Buchungen wurden storniert, daher hat Traveldex sie in Ihrem Reiseprogramm als storniert markiert. Sie bleiben sichtbar, durchgestrichen, und Sie erhalten dafür keine Erinnerungen oder Warnungen.\n\nReiseprogramm öffnen: {app_url}\n\n— Traveldex",
+    "ingest.cu_heading": "Stornierung erhalten",
+    "ingest.cu_body": "Diese Nachricht meldet eine Stornierung, aber die Buchung ist nicht in Traveldex, daher gab es nichts zu ändern.",
+    "ingest.cu_text": "Diese Nachricht meldet eine Stornierung, aber die Buchung ist nicht in Traveldex, daher gab es nichts zu ändern.\n\nReiseprogramm öffnen: {app_url}\n\n— Traveldex",
 })
 
 
@@ -402,6 +424,8 @@ def _poor_segments(segs, lang="en"):
     """[(label, [missing field names])] for segments missing 2+ expected fields."""
     out = []
     for s in (segs or []):
+        if s.get("cancelled"):
+            continue
         t = (s.get("type") or "other").lower()
         miss = []
         for f in _EXPECTED_FIELDS.get(t, _DEFAULT_EXPECTED):
@@ -717,7 +741,7 @@ def send_assignment_email(to: str, subject: str, segments_data: list, trips_and_
 def send_ingest_reply(to: str, status: str, subject: str,
                       segments_data: list = None, trip_name: str = None,
                       error: str = None, trip_created: bool = False, lang: str = "en",
-                      check_segments: list = None):
+                      check_segments: list = None, overlaps: list = None):
     """Reply to sender summarising what Traveldex did with their forwarded email."""
     lang = _norm_lang(lang)
     app_url = FRONTEND_URL
@@ -765,7 +789,8 @@ def send_ingest_reply(to: str, status: str, subject: str,
         footnote = _t(lang, "ingest.ok_footnote")
 
     elif status == "duplicate":
-        heading = _t(lang, "ingest.dup_heading")
+        _k = "cancel" if (segments_data and all(s.get("cancelled") for s in segments_data)) else "dup"
+        heading = _t(lang, f"ingest.{_k}_heading")
         trip_line = (
             f'<p style="margin:0 0 20px;font-size:13px;color:#5c7891;">'
             f'{_t(lang, "ingest.ok_trip_label")} <strong style="color:#3d5872">{trip_name}</strong></p>'
@@ -777,13 +802,20 @@ def send_ingest_reply(to: str, status: str, subject: str,
         )
         body_html = (
             '<p style="margin:0 0 12px;font-size:15px;color:#3d5872;line-height:1.7;">'
-            + _t(lang, "ingest.dup_body1") + "</p>"
+            + _t(lang, f"ingest.{_k}_body1") + "</p>"
             '<p style="margin:0 0 16px;font-size:15px;color:#3d5872;line-height:1.7;">'
-            + _t(lang, "ingest.dup_body2") + "</p>"
+            + _t(lang, f"ingest.{_k}_body2") + "</p>"
             + trip_line
             + '<ul style="margin:0 0 8px;padding:0;list-style:none;">' + seg_rows + "</ul>"
         )
-        plain = _t(lang, "ingest.dup_text", app_url=app_url)
+        plain = _t(lang, f"ingest.{_k}_text", app_url=app_url)
+        footnote = _t(lang, "ingest.dup_footnote")
+
+    elif status == "cancel_unmatched":
+        heading = _t(lang, "ingest.cu_heading")
+        body_html = ('<p style="margin:0 0 16px;font-size:15px;color:#3d5872;line-height:1.7;">'
+                     + _t(lang, "ingest.cu_body") + "</p>")
+        plain = _t(lang, "ingest.cu_text", app_url=app_url)
         footnote = _t(lang, "ingest.dup_footnote")
 
     elif status == "no_segments":
@@ -841,6 +873,18 @@ def send_ingest_reply(to: str, status: str, subject: str,
             )
             plain += "\n\n" + _t(lang, "ingest.poor_text",
                                    items="; ".join(f"{lbl} ({', '.join(m)})" for lbl, m in _poor))
+
+    if status == "ok" and overlaps:
+        _ov = [_t(lang, "ingest.overlap_item", label=o["label"], ref=o["ref"], new_ref=o.get("new_ref") or "—") for o in overlaps]
+        body_html += (
+            '<p style="margin:20px 0 6px;font-size:15px;font-weight:600;color:#0a2540;">'
+            + _t(lang, "ingest.overlap_heading") + "</p>"
+            '<p style="margin:0 0 8px;font-size:14px;color:#3d5872;line-height:1.7;">'
+            + _t(lang, "ingest.overlap_body") + "</p>"
+            '<ul style="margin:0 0 8px;padding-left:20px;">'
+            + "".join('<li style="padding:4px 0;font-size:14px;color:#3d5872;">' + x + "</li>" for x in _ov) + "</ul>"
+        )
+        plain += "\n\n" + _t(lang, "ingest.overlap_text", items="; ".join(_ov))
 
     html = _email_template(
         heading=heading,

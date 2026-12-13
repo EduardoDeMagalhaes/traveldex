@@ -32,6 +32,21 @@ TOPIC = os.getenv("APNS_TOPIC", "ch.emdm.traveldex")
 HOST = os.getenv("APNS_HOST", "https://api.push.apple.com")
 SANDBOX_HOST = "https://api.sandbox.push.apple.com"
 
+# Which environments this key may actually be used against.
+#
+# A topic-specific APNs key is tied to ONE environment — Apple only offers that
+# restriction for a single environment, so Traveldex's key is production-only in
+# exchange for not being able to push to other apps in the team. Sending to the
+# sandbox host with it earns a 403 InvalidProviderToken, so those tokens are skipped
+# rather than retried. Set APNS_ENVIRONMENTS=all if a team-scoped key replaces it.
+ENVIRONMENTS = tuple(
+    e.strip() for e in os.getenv("APNS_ENVIRONMENTS", "production").split(",") if e.strip()
+) or ("production",)
+
+
+def supports(environment: str) -> bool:
+    return "all" in ENVIRONMENTS or environment in ENVIRONMENTS
+
 
 def configured() -> bool:
     return bool(KEY_ID and TEAM_ID and KEY_PATH and os.path.exists(KEY_PATH))

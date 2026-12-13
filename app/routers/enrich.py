@@ -6,7 +6,7 @@ POST /api/trips/{trip_id}/enrich — enrich all segments in a trip
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from app.database import get_db
-from app.routers.deps import get_current_user
+from app.routers.deps import get_current_user, sender_matches, verified_addresses
 from app.models.models import Segment
 from app.schemas.schemas import SegmentOut
 import httpx, logging, asyncio
@@ -723,6 +723,8 @@ async def _enrich_car_taxi(seg: Segment) -> dict:
 
 
 async def _enrich_segment(seg: Segment) -> dict:
+    if (seg.meta or {}).get("cancelled"):
+        return {"enrich_status": "skipped"}
     if seg.type == "train":
         return await _enrich_train(seg)
     if seg.type == "hotel":
@@ -741,7 +743,13 @@ async def _enrich_segment(seg: Segment) -> dict:
 
 @router.get("/api/usage")
 def get_api_usage(db: Session = Depends(get_db), user: dict = Depends(get_current_user)):
-    """Return API usage stats for the current month."""
+    """Return API usage stats for the current month.
+
+    Admin-only: these are the whole deployment's third-party quota numbers, not the
+    caller's, and nothing in the UI asks for them.
+    """
+    if not user.get("is_admin"):
+        raise HTTPException(403, "Admin access required")
     from sqlalchemy import text as _text
     from datetime import datetime as _dt, timezone as _tz
     month = _dt.now(_tz.utc).strftime("%Y-%m")
@@ -772,11 +780,47 @@ def get_api_usage(db: Session = Depends(get_db), user: dict = Depends(get_curren
         }
     return {"month": month, "services": result}
 
-@router.post("/api/segments/{segment_id}/enrich", response_model=SegmentOut)
-async def enrich_segment(segment_id: str, db: Session = Depends(get_db)):
+
+
+def _owned_segment(db: Session, segment_id: str, user: dict) -> Segment:
+    """The caller's segment, or 404.
+
+    Both enrich endpoints used to take an id and act on it with no user dependency
+    at all, so any signed-in account could read — and re-enrich — a stranger's
+    booking by id, while GET /api/trips/{id} refused the same request. 404 rather
+    than 403 on purpose: telling a caller "that exists but is not yours" is itself
+    a small leak.
+    """
+    from sqlalchemy import text as _t
     seg = db.query(Segment).filter(Segment.id == segment_id).first()
     if not seg:
         raise HTTPException(404, "Segment not found")
+    if not _may_touch(db, seg.trip_id, seg.raw_email_id, user):
+        raise HTTPException(404, "Segment not found")
+    return seg
+
+
+def _may_touch(db: Session, trip_id, raw_email_id, user: dict) -> bool:
+    """Whether this user owns the trip a segment sits in, or the mail it came from."""
+    from sqlalchemy import text as _t
+    if trip_id:
+        owner = db.execute(_t("SELECT user_id FROM trips WHERE id = :t"),
+                           {"t": trip_id}).scalar()
+        return owner == user["id"]
+    if not raw_email_id:
+        return False
+    # An unassigned segment belongs to whoever the mail came from — the same rule
+    # the inbox uses, and the addresses they verified rather than a substring match.
+    sender = db.execute(_t("SELECT from_address FROM raw_emails WHERE id = :r"),
+                        {"r": raw_email_id}).scalar()
+    return sender_matches(sender, verified_addresses(db, user))
+
+@router.post("/api/segments/{segment_id}/enrich", response_model=SegmentOut)
+async def enrich_segment(segment_id: str, db: Session = Depends(get_db),
+                         user: dict = Depends(get_current_user)):
+    seg = _owned_segment(db, segment_id, user)
+    if (seg.meta or {}).get("cancelled"):
+        return seg
 
     enrichment = await _enrich_segment(seg)
 
@@ -827,7 +871,14 @@ async def enrich_segment(segment_id: str, db: Session = Depends(get_db)):
 
 
 @router.post("/api/trips/{trip_id}/enrich", response_model=list[SegmentOut])
-async def enrich_trip(trip_id: str, db: Session = Depends(get_db)):
+async def enrich_trip(trip_id: str, db: Session = Depends(get_db),
+                      user: dict = Depends(get_current_user)):
+    from sqlalchemy import text as _t
+    owner = db.execute(_t("SELECT user_id FROM trips WHERE id = :t"), {"t": trip_id}).scalar()
+    if owner != user["id"]:
+        # Same 404 as a missing trip: this returned every segment of any trip by id.
+        raise HTTPException(404, "No segments found for trip")
+
     segments = (
         db.query(Segment)
         .filter(Segment.trip_id == trip_id)
@@ -839,6 +890,8 @@ async def enrich_trip(trip_id: str, db: Session = Depends(get_db)):
 
     pending: list[tuple] = []
     for seg in segments:
+        if (seg.meta or {}).get("cancelled"):
+            continue
         enrichment = await _enrich_segment(seg)
         meta = dict(seg.meta or {})
         before = dict(meta)

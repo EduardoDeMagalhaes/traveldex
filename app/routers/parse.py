@@ -1,3 +1,9 @@
+from app.services.models import CHAT_MODEL, REASONING_EFFORT
+
+
+def _effort() -> dict:
+    """reasoning_effort only when the configured model takes one."""
+    return {"reasoning_effort": REASONING_EFFORT} if REASONING_EFFORT else {}
 from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks
 from sqlalchemy.orm import Session
 from pydantic import BaseModel
@@ -12,6 +18,7 @@ import os, json, re, httpx
 import logging
 import logging.handlers as _lh
 from openai import OpenAI
+from app.services.llm_meter import meter
 
 router = APIRouter(prefix="/api/parse", tags=["parse"])
 
@@ -23,6 +30,7 @@ def _verify_trip_ownership(trip_id: str, user: dict, db):
         raise HTTPException(403, "Not your trip")
     return trip
 client = OpenAI(api_key=os.getenv("OPENAI_API_KEY"))
+client = meter(client, "parse")
 
 AVIATIONSTACK_BASE = "http://api.aviationstack.com/v1/flights"
 
@@ -218,7 +226,7 @@ async def parse_text(body: ParseRequest, bg: BackgroundTasks, db: Session = Depe
     _verify_trip_ownership(body.trip_id, user, db)
 
     r = client.chat.completions.create(
-        model="gpt-4o", temperature=0,
+        model=CHAT_MODEL, **_effort(), temperature=0,
         response_format={"type": "json_object"},
         messages=[
             {"role": "system", "content": SYSTEM_ONESHOT},
@@ -288,7 +296,7 @@ async def parse_dialog(body: DialogRequest, db: Session = Depends(get_db), user:
     messages.append({"role": "user", "content": user_content})
 
     r = client.chat.completions.create(
-        model="gpt-4o", temperature=0,
+        model=CHAT_MODEL, **_effort(), temperature=0,
         response_format={"type": "json_object"},
         messages=messages,
     )
@@ -539,7 +547,7 @@ Respond ONLY with the JSON object, no markdown fences."""
 
     try:
         r = client.chat.completions.create(
-            model="gpt-4o", temperature=0,
+            model=CHAT_MODEL, **_effort(), temperature=0,
             messages=[{"role": "system", "content": system}] + messages,
             response_format={"type": "json_object"},
         )
@@ -580,7 +588,7 @@ Respond ONLY with the JSON object."""
 
     try:
         r = client.chat.completions.create(
-            model="gpt-4o", temperature=0,
+            model=CHAT_MODEL, **_effort(), temperature=0,
             messages=[
                 {"role": "system", "content": system},
                 {"role": "user", "content": body.message}
@@ -669,7 +677,7 @@ async def plan_trip(body: PlanRequest, bg: BackgroundTasks, db: Session = Depend
     messages = list(body.history) + [{"role": "user", "content": body.message}]
 
     r = client.chat.completions.create(
-        model="gpt-4o", temperature=0,
+        model=CHAT_MODEL, **_effort(), temperature=0,
         messages=[{"role": "system", "content": SYSTEM_PLANNER}] + messages,
         response_format={"type": "json_object"},
     )

@@ -7,6 +7,8 @@ dynamic content (parsed segment fields, trip names, etc.) with a
 write-through cache so the same source text + target language pair is
 never sent to OpenAI twice.
 """
+from app.services.models import TRANSLATION_MODEL
+from app.services.llm_meter import meter
 import hashlib
 import os
 from datetime import datetime, timezone
@@ -22,6 +24,7 @@ def _get_client() -> OpenAI:
     global _client
     if _client is None:
         _client = OpenAI(api_key=os.environ["OPENAI_API_KEY"])
+        _client = meter(_client, "translation")
     return _client
 
 
@@ -56,7 +59,7 @@ def translate(db: Session, source_text: str, target_lang: str) -> str:
 
     target_name = _LANG_NAMES[target_lang]
     resp = _get_client().responses.create(
-        model="gpt-4o-mini",
+        model=TRANSLATION_MODEL,
         input=(
             f"Translate the following text into {target_name}. "
             "Preserve names, dates, flight/booking codes, and formatting exactly. "

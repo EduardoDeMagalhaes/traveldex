@@ -14,6 +14,13 @@ app links for airlines, backed by the shared iatadb.airlines Postgres table
   timer) re-verifies rows older than STALE_DAYS in small daily batches, so
   data drifts back into freshness without a live request having to trigger it.
 """
+from app.services.models import CHAT_MODEL, REASONING_EFFORT
+
+
+def _effort() -> dict:
+    """reasoning_effort only when the configured model takes one."""
+    return {"reasoning_effort": REASONING_EFFORT} if REASONING_EFFORT else {}
+from app.services.llm_meter import meter
 import json
 import logging
 import os
@@ -154,11 +161,12 @@ def _extract_json(text: str) -> dict:
 def _call_openai_web_search(prompt: str) -> str:
     from openai import OpenAI
     client = OpenAI(api_key=os.environ["OPENAI_API_KEY"])
+    client = meter(client, "airlines")
     last_err = None
     for tool_type in ("web_search", "web_search_preview"):
         try:
             resp = client.responses.create(
-                model="gpt-4o",
+                model=CHAT_MODEL, **_effort(),
                 input=prompt,
                 tools=[{"type": tool_type}],
             )

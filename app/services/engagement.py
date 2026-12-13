@@ -106,9 +106,18 @@ def _lang(code):
 
 # ── planning: what (if anything) does this user get? ────────────────────────
 def _segments(db, trip_id):
-    return [dict(r) for r in db.execute(text(
+    import json as _json
+    rows = [dict(r) for r in db.execute(text(
         "SELECT type, origin, destination, address, departs_at, departs_tz, arrives_at, "
-        "carrier, confirmation_ref FROM segments WHERE trip_id = :t"), {"t": trip_id}).mappings().fetchall()]
+        "carrier, confirmation_ref, meta FROM segments WHERE trip_id = :t"), {"t": trip_id}).mappings().fetchall()]
+    def _cancelled(m):
+        if not isinstance(m, dict):
+            try:
+                m = _json.loads(m) if m else {}
+            except (TypeError, ValueError):
+                m = {}
+        return bool(m.get("cancelled"))
+    return [r for r in rows if not _cancelled(r.get("meta"))]
 
 
 def _plan_upcoming(db, user, now, sent_refs, lang, min_days=None, max_days=UPCOMING_MAX_DAYS, ignore_sent=False):

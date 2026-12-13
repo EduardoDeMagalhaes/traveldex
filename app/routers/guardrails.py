@@ -37,8 +37,14 @@ class GuardrailHit:
 # Patterns we try to extract a date from free text, in priority order.
 # We intentionally keep this simple: exact ISO dates and "Month Day" phrases.
 _MONTH_MAP = {
+    # en
     "jan": 1, "feb": 2, "mar": 3, "apr": 4, "may": 5, "jun": 6,
     "jul": 7, "aug": 8, "sep": 9, "oct": 10, "nov": 11, "dec": 12,
+    # de / pt / fr / it / es variants (first three letters)
+    "mär": 3, "mai": 5, "okt": 10, "dez": 12,
+    "fev": 2, "fév": 2, "abr": 4, "avr": 4, "ago": 8, "set": 9, "out": 10, "déc": 12,
+    "gen": 1, "mag": 5, "giu": 6, "lug": 7, "ott": 10, "dic": 12,
+    "ene": 1, "dic": 12,
 }
 
 def _parse_date_from_text(text: str, reference_year: int) -> Optional[date]:
@@ -56,22 +62,27 @@ def _parse_date_from_text(text: str, reference_year: int) -> Optional[date]:
         except ValueError:
             pass
 
-    # "August 9th", "9 August", "aug 9", "9th aug", etc.
-    m = re.search(
-        r'(\d{1,2})(?:st|nd|rd|th)?\s+([a-z]{3,9})|([a-z]{3,9})\s+(\d{1,2})(?:st|nd|rd|th)?',
-        t,
-    )
-    if m:
-        if m.group(1):   # day first
-            day_s, mon_s = m.group(1), m.group(2)[:3]
-        else:            # month first
-            day_s, mon_s = m.group(4), m.group(3)[:3]
-        month = _MONTH_MAP.get(mon_s)
-        if month:
-            try:
-                return date(reference_year, month, int(day_s))
-            except ValueError:
-                pass
+    # "August 9th", "9 August", "aug 9", "9th aug", "6. November 2026", "6 de novembro"...
+    # Collect every candidate and take the earliest one in the text. A month name
+    # followed by a 4-digit year ("November 2026") must never be read as "November 20".
+    cands = []
+    day_first = re.finditer(
+        r'(?<!\d)(\d{1,2})(?:st|nd|rd|th)?\.?\s+(?:de\s+|of\s+)?([a-zà-ÿ]{3,9})\.?(?:,?\s+(20\d{2}))?', t)
+    for m in day_first:
+        mon = _MONTH_MAP.get(m.group(2)[:3])
+        if mon:
+            cands.append((m.start(), int(m.group(1)), mon, m.group(3)))
+    month_first = re.finditer(
+        r'([a-zà-ÿ]{3,9})\.?\s+(\d{1,2})(?:st|nd|rd|th)?(?!\d)(?:,?\s+(20\d{2}))?', t)
+    for m in month_first:
+        mon = _MONTH_MAP.get(m.group(1)[:3])
+        if mon:
+            cands.append((m.start(), int(m.group(2)), mon, m.group(3)))
+    for _, day, mon, yr in sorted(cands):
+        try:
+            return date(int(yr) if yr else reference_year, mon, day)
+        except ValueError:
+            continue
 
     return None
 

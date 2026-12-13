@@ -101,7 +101,8 @@ def _vevent(seg: Segment, trip_name: str) -> str:
     """Build a VEVENT block for one segment."""
     uid = f"{seg.id}@traveldex.emdm.ch"
     now_utc = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    summary = _ics_escape(_seg_summary(seg))
+    cancelled = bool((seg.meta or {}).get("cancelled"))
+    summary = _ics_escape(("CANCELLED: " if cancelled else "") + _seg_summary(seg))
     desc    = _seg_description(seg)
     loc     = _seg_location(seg)
 
@@ -129,6 +130,8 @@ def _vevent(seg: Segment, trip_name: str) -> str:
         lines.append(f"DESCRIPTION:{desc}")
     if loc:
         lines.append(f"LOCATION:{loc}")
+    if cancelled:
+        lines.append("STATUS:CANCELLED")
     lines.append(f"CATEGORIES:{seg.type.upper()}")
     if seg.confirmation_ref:
         lines.append(f"COMMENT:Ref: {_ics_escape(seg.confirmation_ref)}")

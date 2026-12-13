@@ -2,6 +2,12 @@
 emails.py — Email ingest pipeline: raw email → GPT parsing → segments.
 Transactional email functions live in email_templates.py.
 """
+from app.services.models import CHAT_MODEL, REASONING_EFFORT
+
+
+def _effort() -> dict:
+    """reasoning_effort only when the configured model takes one."""
+    return {"reasoning_effort": REASONING_EFFORT} if REASONING_EFFORT else {}
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, BackgroundTasks
 from sqlalchemy.orm import Session
 from pydantic import BaseModel
@@ -9,11 +15,12 @@ from typing import Optional, List
 from app.database import get_db
 from app.models.models import RawEmail, Segment, Trip
 from app.schemas.schemas import SegmentOut
-from app.routers.deps import get_current_user
+from app.routers.deps import get_current_user, sender_matches, verified_addresses
 from app.routers.segments import schedule_enrich
 from app.routers.email_templates import send_unregistered_reply, send_ingest_reply, send_unverified_account_reply, send_pending_source_email_reply, FROM_EMAIL, FRONTEND_URL
 from sqlalchemy import text
 from openai import OpenAI
+from app.services.llm_meter import meter
 import os, json, re as _re
 import base64
 import urllib.parse, urllib.request
@@ -29,6 +36,7 @@ from fastapi.responses import HTMLResponse
 
 router = APIRouter(prefix="/api/emails", tags=["emails"])
 client = OpenAI(api_key=os.getenv("OPENAI_API_KEY"))
+client = meter(client, "ingest")
 
 
 import re as _re
@@ -93,6 +101,8 @@ Each element represents one travel segment with this structure:
   "arrives_tz": "IANA timezone or null",
   "confirmation_ref": "booking ref or null",
   "confirmed": true,
+  "schedule_change": false,
+  "cancelled": false,
   "meta": {
     "notes": "any extra info not captured elsewhere",
     "cabin_class": "Economy/Premium Economy/Business/First or null",
@@ -130,6 +140,8 @@ Rules:
 - A 4-flight itinerary MUST produce 4 segment objects. A 2-leg train MUST produce 2 segment objects.
 - For hotels: departs_at = check-in datetime, arrives_at = check-out datetime
 - Set confirmed=true for all
+- SCHEDULE CHANGES: if the email announces that a flight/train time was changed (e.g. "your itinerary has changed", "schedule change", "new time" / "old time", "Your updated booking", "rebooking confirmation", "revised itinerary", "flight time change"), return the NEW departure and arrival times (never the old ones), set "schedule_change": true on every segment whose times changed, and include the flight number in "carrier" and "flight_iata" (e.g. "Swiss LX 8130", "LX8130"). Otherwise "schedule_change" is false.
+- CANCELLATIONS: if the email says that a booking, or part of it, was CANCELLED (e.g. "your booking has been cancelled", "cancellation confirmation", "Stornierung"), return each cancelled segment with its ORIGINAL times and set "cancelled": true on it. A cancellation POLICY or refund conditions inside a normal booking confirmation is NOT a cancellation: leave "cancelled" false.
 - Infer IANA timezone from city/airport
 - Use the year from the email; if missing use 2026
 - Only set meta fields where data is present in the email — use null otherwise
@@ -428,6 +440,12 @@ def _seg_matches(existing, new: dict) -> bool:
     if _dn(existing.type) != _dn(new.get("type")):
         return False
     d_new, d_old = _day(new.get("departs_at")), _day(existing.departs_at)
+    if new.get("schedule_change") and d_new and d_old and d_new != d_old:
+        # airline moved the flight to another day: same booking ref + same route = same segment
+        _r_new, _r_old = _dn(new.get("confirmation_ref")), _dn(existing.confirmation_ref)
+        return bool(_r_new and _r_new == _r_old
+                    and _dn(new.get("origin")) == _dn(existing.origin)
+                    and _dn(new.get("destination")) == _dn(existing.destination))
     if not d_new or not d_old or d_new != d_old:
         return False
     transport = _dn(new.get("type")) in ("flight", "train", "bus", "ferry", "taxi", "car")
@@ -445,6 +463,41 @@ def _seg_matches(existing, new: dict) -> bool:
                str(new.get("departs_at"))[:16] == str(existing.departs_at)[:16]
     return _dn(new.get("origin")) != "" and _dn(new.get("origin")) == _dn(existing.origin) \
            and _dn(new.get("carrier")) == _dn(existing.carrier)
+
+def _overlap_peers(db, user_id: str, segs: list) -> list:
+    """Existing, non-cancelled segments that look like a second booking of the same
+    thing as one of the freshly added `segs` (same hotel with overlapping dates, or
+    same transport leg on the same day) but under a DIFFERENT confirmation reference.
+    Only ever used to warn; nothing is cancelled automatically."""
+    try:
+        existing = (db.query(Segment).join(Trip, Segment.trip_id == Trip.id)
+                    .filter(Trip.user_id == user_id).all())
+        out, seen = [], set()
+        for s in (segs or []):
+            t = _dn(s.get("type")); ref = _dn(s.get("confirmation_ref"))
+            if not ref or t not in ("hotel", "flight", "train"):
+                continue
+            for e in existing:
+                if _dn(e.type) != t or not _dn(e.confirmation_ref) or _dn(e.confirmation_ref) == ref:
+                    continue
+                if (e.meta or {}).get("cancelled"):
+                    continue
+                if t == "hotel":
+                    same = (_dn(e.carrier) and _dn(e.carrier) == _dn(s.get("carrier"))) or \
+                           (_dn(e.origin) and _dn(e.origin) == _dn(s.get("origin")))
+                    ds, de_ = _day(s.get("departs_at")), _day(s.get("arrives_at"))
+                    eo, ec = _day(e.departs_at), _day(e.arrives_at)
+                    hit = bool(same and ds and de_ and eo and ec and ds < ec and eo < de_)
+                else:
+                    hit = (_dn(e.origin) == _dn(s.get("origin")) and _dn(e.destination) == _dn(s.get("destination"))
+                           and _day(e.departs_at) and _day(e.departs_at) == _day(s.get("departs_at")))
+                if hit and (ref, e.confirmation_ref) not in seen:
+                    seen.add((ref, e.confirmation_ref))
+                    label = (s.get("carrier") or s.get("origin") or t).strip()
+                    out.append({"label": label, "ref": e.confirmation_ref, "new_ref": s.get("confirmation_ref")})
+        return out
+    except Exception:
+        return []
 
 def _merge_passengers(old, new):
     """Union of passenger lists, keyed by ticket number (else by name, case-insensitive)."""
@@ -482,7 +535,8 @@ def _seg_dict(e) -> dict:
     """Plain dict of a stored Segment, for completeness checks in reply emails."""
     return {"type": e.type, "origin": e.origin, "destination": e.destination,
             "address": e.address, "departs_at": e.departs_at, "arrives_at": e.arrives_at,
-            "carrier": e.carrier, "confirmation_ref": e.confirmation_ref}
+            "carrier": e.carrier, "confirmation_ref": e.confirmation_ref,
+            "cancelled": bool((getattr(e, "meta", None) or {}).get("cancelled"))}
 
 def _merge_duplicates(db, user_id: str, segments_data: list):
     """Returns (new_segments, dup_incoming, dup_existing). Existing segments that
@@ -493,6 +547,17 @@ def _merge_duplicates(db, user_id: str, segments_data: list):
     new_list, dup_in, dup_ex = [], [], []
     for seg in segments_data:
         hit = next((e for e in existing_all if _seg_matches(e, seg)), None)
+        if seg.get("cancelled"):
+            # a cancellation only ever marks an existing segment; an unknown booking is ignored
+            if hit:
+                _cm = dict(hit.meta or {})
+                if not _cm.get("cancelled"):
+                    _cm["cancelled"] = True
+                    _cm["cancelled_at"] = _dt.now(_tz.utc).isoformat()
+                hit.meta = _cm
+                hit.updated_at = _dt.now(_tz.utc)
+                dup_in.append(seg); dup_ex.append(hit)
+            continue
         if not hit:
             twin = next((n for n in new_list if _seg_matches(_SN(**{
                 "type": n.get("type"), "departs_at": n.get("departs_at"), "origin": n.get("origin"),
@@ -510,6 +575,33 @@ def _merge_duplicates(db, user_id: str, segments_data: list):
             if not getattr(hit, f) and seg.get(f):
                 setattr(hit, f, seg[f])
         hit.meta = _merge_meta(hit.meta, seg.get("meta"))
+        _m = dict(hit.meta or {})
+        if seg.get("flight_iata") and not _m.get("flight_iata"):
+            _m["flight_iata"] = str(seg["flight_iata"]).replace(" ", "")
+            _m.setdefault("flight_number", _m["flight_iata"])
+            if _m.get("enrich_status") == "needs_flight_number":
+                _m.pop("enrich_status", None); _m.pop("enrich_reason", None)
+        if seg.get("schedule_change"):
+            _chg = {}
+            for _f in ("departs_at", "arrives_at"):
+                _nv = seg.get(_f)
+                if _nv and str(_nv)[:16] != str(getattr(hit, _f) or "")[:16]:
+                    _chg[_f] = getattr(hit, _f)
+                    setattr(hit, _f, _nv)
+            if _chg:
+                _hist = list(_m.get("previous_times") or [])
+                _hist.append({**_chg, "changed_at": _dt.now(_tz.utc).isoformat()})
+                _m["previous_times"] = _hist
+                _m["schedule_changed"] = True
+                for _k in ("enrich_status", "enrich_reason"):
+                    if _m.get(_k) == "needs_flight_number" and _m.get("flight_iata"):
+                        _m.pop(_k, None)
+        # a cabin name stored as carrier ("Economy Comfort") is replaced by "Airline + number"
+        _nc = seg.get("carrier") or ""
+        if _nc and hit.carrier and not any(ch.isdigit() for ch in hit.carrier) \
+                and any(ch.isdigit() for ch in _nc) and _dn(hit.type) == "flight":
+            hit.carrier = _nc
+        hit.meta = _m
         if seg.get("confirmed") and not hit.confirmed:
             hit.confirmed = True
         hit.updated_at = _dt.now(_tz.utc)
@@ -570,7 +662,7 @@ def call_gpt(subject, body_text, images=None):
         user_content = text_content
 
     r = client.chat.completions.create(
-        model="gpt-4o", temperature=0,
+        model=CHAT_MODEL, **_effort(), temperature=0,
         response_format={"type": "json_object"},
         messages=[
             {"role": "system", "content": SYSTEM},
@@ -625,16 +717,20 @@ def get_orphans(db: Session = Depends(get_db), user: dict = Depends(get_current_
     rows = db.execute(_text("""
         SELECT s.id, s.type, s.origin, s.destination, s.departs_at, s.arrives_at,
                s.carrier, s.confirmation_ref, s.meta, s.raw_email_id,
-               r.subject as email_subject, r.received_at as email_received
+               r.subject as email_subject, r.received_at as email_received,
+               r.from_address as from_address
         FROM segments s
         LEFT JOIN raw_emails r ON s.raw_email_id = r.id
         LEFT JOIN raw_emails r2 ON r2.id = s.raw_email_id
         WHERE s.trip_id IS NULL
           AND s.parse_status = 'pending_assignment'
-          AND r.from_address LIKE :email_pat
         ORDER BY s.departs_at ASC
-    """), {"email_pat": f"%{user['email']}%"}).mappings().fetchall()
-    return [dict(r) for r in rows]
+    """)).mappings().fetchall()
+    # Filtered in Python rather than SQL: "is this From line one of mine" is not a
+    # LIKE, and the previous substring pattern matched any address ending in the
+    # caller's own. The set is small — these are unassigned segments only.
+    addresses = verified_addresses(db, user)
+    return [dict(r) for r in rows if sender_matches(r["from_address"], addresses)]
 
 
 def _resolve_error_page(title: str, msg: str):
@@ -785,6 +881,14 @@ def ingest_email(body: IngestRequest, bg: BackgroundTasks, db: Session = Depends
         send_ingest_reply(sender_clean, "no_segments", body.subject, lang=user.get("language") or "en")
         return IngestResponse(ok=True, message_id=body.message_id, parse_status="no_segments", segments_created=0)
     segments_data, _dup_in, _dup_ex = _merge_duplicates(db, user["id"], segments_data)
+    for _e in _dup_ex:
+        if not (_e.meta or {}).get("cancelled"):
+            schedule_enrich(bg, _e.id)
+    if not segments_data and not _dup_ex:
+        # only cancellations of bookings Traveldex does not have: nothing to create or change
+        raw.parse_status = "no_segments"; db.commit()
+        send_ingest_reply(to=raw.from_address, status="cancel_unmatched", subject=raw.subject, lang=user.get("language") or "en")
+        return IngestResponse(ok=True, message_id=raw.message_id, parse_status="cancelled_unmatched")
     if not segments_data:
         raw.parse_status = "duplicate"; raw.trip_id = _dup_ex[0].trip_id; db.commit()
         _tn = db.query(Trip).filter(Trip.id == _dup_ex[0].trip_id).first()
@@ -838,6 +942,7 @@ def ingest_email(body: IngestRequest, bg: BackgroundTasks, db: Session = Depends
             trip_name=trip_obj.name if trip_obj else None,
             trip_created=trip_created,
             lang=user.get("language") or "en",
+            overlaps=_overlap_peers(db, user["id"], segments_data),
         )
         return IngestResponse(ok=True, message_id=body.message_id, trip_id=trip_id, segments_created=created)
     except Exception as e:
@@ -857,10 +962,31 @@ def ingest_email(body: IngestRequest, bg: BackgroundTasks, db: Session = Depends
 
 
 @router.post("/reparse", response_model=IngestResponse)
-def reparse_email(body: ReparseRequest, bg: BackgroundTasks, db: Session = Depends(get_db)):
+def reparse_email(body: ReparseRequest, bg: BackgroundTasks, db: Session = Depends(get_db),
+                  user: dict = Depends(get_current_user)):
     raw = db.query(RawEmail).filter(RawEmail.id == body.raw_email_id).first()
     if not raw:
         raise HTTPException(404, "Raw email not found")
+
+    # This had no user dependency at all, and its first act is to DELETE every
+    # segment parsed from the email — so any signed-in account could destroy and
+    # rewrite a stranger's bookings by id. An email is the caller's if it is tied to
+    # one of their trips or arrived from an address they verified.
+    owner_ok = False
+    if raw.trip_id:
+        owner_ok = db.execute(_text("SELECT user_id FROM trips WHERE id = :t"),
+                              {"t": raw.trip_id}).scalar() == user["id"]
+    if not owner_ok:
+        owner_ok = sender_matches(raw.from_address, verified_addresses(db, user))
+    if not owner_ok:
+        raise HTTPException(404, "Raw email not found")
+
+    if body.trip_id:
+        # A caller must not be able to move someone else's parse into their own trip,
+        # nor their own into someone else's.
+        if db.execute(_text("SELECT user_id FROM trips WHERE id = :t"),
+                      {"t": body.trip_id}).scalar() != user["id"]:
+            raise HTTPException(404, "Trip not found")
     db.query(Segment).filter(Segment.raw_email_id == raw.id).delete(); db.flush()
     try:
         segments_data = call_gpt(raw.subject or "", raw.body_text or "")
@@ -947,6 +1073,8 @@ def normalise_segments(raw):
         n["arrives_at"] = _norm_dt(s.get("arrives_at") or s.get("arrival_time"))
         n["arrives_tz"] = s.get("arrives_tz") or s.get("arrival_timezone")
         n["confirmation_ref"] = s.get("confirmation_ref") or s.get("reference") or s.get("booking_ref")
+        n["schedule_change"] = bool(s.get("schedule_change"))
+        n["cancelled"] = bool(s.get("cancelled"))
         out.append(n)
     return out
 
@@ -1024,6 +1152,14 @@ async def upload_pdf(
         return IngestResponse(ok=True, message_id=message_id, parse_status="no_segments", segments_created=0)
 
     segments_data, _dup_in, _dup_ex = _merge_duplicates(db, user["id"], segments_data)
+    for _e in _dup_ex:
+        if not (_e.meta or {}).get("cancelled"):
+            schedule_enrich(bg, _e.id)
+    if not segments_data and not _dup_ex:
+        # only cancellations of bookings Traveldex does not have: nothing to create or change
+        raw.parse_status = "no_segments"; db.commit()
+        send_ingest_reply(to=raw.from_address, status="cancel_unmatched", subject=raw.subject, lang=user.get("language") or "en")
+        return IngestResponse(ok=True, message_id=raw.message_id, parse_status="cancelled_unmatched")
     if not segments_data:
         raw.parse_status = "duplicate"; raw.trip_id = _dup_ex[0].trip_id; db.commit()
         _tn = db.query(Trip).filter(Trip.id == _dup_ex[0].trip_id).first()
@@ -1065,6 +1201,7 @@ async def upload_pdf(
         segments_data=segments_data,
         trip_name=trip_obj.name if trip_obj else None,
         lang=user.get("language") or "en",
+        overlaps=_overlap_peers(db, user["id"], segments_data),
     )
 
     return IngestResponse(ok=True, message_id=message_id, trip_id=trip_id, trip_created=trip_created, segments_created=created)
@@ -1163,6 +1300,14 @@ async def upload_image(
         return IngestResponse(ok=True, message_id=message_id, parse_status="no_segments", segments_created=0)
 
     segments_data, _dup_in, _dup_ex = _merge_duplicates(db, user["id"], segments_data)
+    for _e in _dup_ex:
+        if not (_e.meta or {}).get("cancelled"):
+            schedule_enrich(bg, _e.id)
+    if not segments_data and not _dup_ex:
+        # only cancellations of bookings Traveldex does not have: nothing to create or change
+        raw.parse_status = "no_segments"; db.commit()
+        send_ingest_reply(to=raw.from_address, status="cancel_unmatched", subject=raw.subject, lang=user.get("language") or "en")
+        return IngestResponse(ok=True, message_id=raw.message_id, parse_status="cancelled_unmatched")
     if not segments_data:
         raw.parse_status = "duplicate"; raw.trip_id = _dup_ex[0].trip_id; db.commit()
         _tn = db.query(Trip).filter(Trip.id == _dup_ex[0].trip_id).first()
@@ -1200,6 +1345,7 @@ async def upload_image(
         segments_data=segments_data,
         trip_name=trip_obj.name if trip_obj else None,
         lang=user.get("language") or "en",
+        overlaps=_overlap_peers(db, user["id"], segments_data),
     )
 
     return IngestResponse(ok=True, message_id=message_id, trip_id=trip_id, trip_created=trip_created, segments_created=created)

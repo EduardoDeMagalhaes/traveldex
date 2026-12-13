@@ -1,6 +1,12 @@
 """
 parse_dialog.py — /api/parse/text, /dialog, /dialog/confirm
 """
+from app.services.models import CHAT_MODEL, REASONING_EFFORT
+
+
+def _effort() -> dict:
+    """reasoning_effort only when the configured model takes one."""
+    return {"reasoning_effort": REASONING_EFFORT} if REASONING_EFFORT else {}
 from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks
 from sqlalchemy.orm import Session
 from pydantic import BaseModel
@@ -16,7 +22,14 @@ from app.routers.parse_core import (
     _verify_trip_ownership, client
 )
 from sqlalchemy import text
-import os, json, re
+import os, json, re, logging
+_dlg_log = logging.getLogger('traveldex.dialog')
+
+def _log_turn(user, trip_id, msg, status, detail=None):
+    try:
+        _dlg_log.info('DIALOG user=%s trip=%s status=%s msg=%r detail=%r', user.get('email'), trip_id, status, (msg or '')[:300], (str(detail) if detail else '')[:300])
+    except Exception:
+        pass
 
 router = APIRouter(prefix="/api/parse", tags=["parse"])
 
@@ -67,7 +80,7 @@ async def parse_text(body: ParseRequest, bg: BackgroundTasks, db: Session = Depe
     _verify_trip_ownership(body.trip_id, user, db)
 
     r = client.chat.completions.create(
-        model="gpt-4o", temperature=0,
+        model=CHAT_MODEL, **_effort(), temperature=0,
         response_format={"type": "json_object"},
         messages=[
             {"role": "system", "content": SYSTEM_ONESHOT},
@@ -77,7 +90,7 @@ async def parse_text(body: ParseRequest, bg: BackgroundTasks, db: Session = Depe
     data = json.loads(r.choices[0].message.content)
     parse_status, av_note = "ok", None
     if data.get("type") == "flight":
-        data, parse_status, av_note = enrich_with_aviationstack(data)
+        data, parse_status, av_note = await enrich_with_aviationstack(data)
 
     cols = Segment.__table__.columns.keys()
     seg = Segment(trip_id=body.trip_id, parse_status=parse_status,
@@ -108,6 +121,7 @@ async def parse_dialog(body: DialogRequest, db: Session = Depends(get_db), user:
     # ── Guardrails (pre-GPT) ─────────────────────────────────────────────────
     hit = None if body.bypass_guardrails else run_guardrails(body.message, body.draft, trip, body.all_trips)
     if hit:
+        _log_turn(user, body.trip_id, body.message, 'guardrail', hit.message)
         return DialogResponse(
             status="guardrail",
             guardrail_hit={"code": hit.code, "message": hit.message, "options": hit.options, "meta": hit.meta},
@@ -149,7 +163,7 @@ async def parse_dialog(body: DialogRequest, db: Session = Depends(get_db), user:
     messages.append({"role": "user", "content": user_content})
 
     r = client.chat.completions.create(
-        model="gpt-4o", temperature=0,
+        model=CHAT_MODEL, **_effort(), temperature=0,
         response_format={"type": "json_object"},
         messages=messages,
     )
@@ -178,9 +192,9 @@ async def parse_dialog(body: DialogRequest, db: Session = Depends(get_db), user:
         )
 
     if status=='ready' and draft.get('type')=='flight' and draft.get('flight_iata'):
-        draft,_,av_note=enrich_with_aviationstack(draft)
+        draft,_,av_note=await enrich_with_aviationstack(draft)
     if status=='ready' and return_draft and return_draft.get('flight_iata'):
-        return_draft,_,return_av_note=enrich_with_aviationstack(return_draft)
+        return_draft,_,return_av_note=await enrich_with_aviationstack(return_draft)
     timetable_note=None
     if status=='ready' and draft.get('type')=='train' and not body.bypass_verification:
         draft, timetable_note, tt_connections = await verify_train_time(draft)
@@ -198,6 +212,7 @@ async def parse_dialog(body: DialogRequest, db: Session = Depends(get_db), user:
                 missing=[],
                 history=new_history,
             )
+    _log_turn(user, body.trip_id, body.message, status, gpt.get('question'))
     return DialogResponse(status=status,question=gpt.get('question'),draft=draft,return_draft=return_draft,missing=gpt.get('missing',[]),aviationstack_note=av_note,return_aviationstack_note=return_av_note,timetable_note=timetable_note,more_segments=gpt.get('more_segments',[]),history=new_history)
 
 
