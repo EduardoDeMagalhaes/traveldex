@@ -94,6 +94,12 @@ class PlanResponse(BaseModel):
 @router.post("/plan", response_model=PlanResponse)
 async def plan_trip(body: PlanRequest, bg: BackgroundTasks, db: Session = Depends(get_db), user: dict = Depends(get_current_user)):
     from app.models.models import Trip as TripModel
+    from app.routers.parse_core import _verify_trip_ownership
+
+    # A trip id from the body must belong to the caller: without this check any
+    # signed-in account could rename another user's trip and add segments to it.
+    if body.trip_id:
+        _verify_trip_ownership(body.trip_id, user, db)
 
     messages = list(body.history) + [{"role": "user", "content": body.message}]
 
@@ -119,6 +125,7 @@ async def plan_trip(body: PlanRequest, bg: BackgroundTasks, db: Session = Depend
             name=trip_data["name"],
             start_date=trip_data.get("start_date"),
             end_date=trip_data.get("end_date"),
+            user_id=user["id"],
         )
         db.add(trip); db.commit(); db.refresh(trip)
         trip_id = trip.id

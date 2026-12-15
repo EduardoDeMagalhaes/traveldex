@@ -1215,7 +1215,7 @@ def reparse_email(body: ReparseRequest, bg: BackgroundTasks, db: Session = Depen
         return IngestResponse(ok=True, message_id=raw.message_id, parse_status="no_segments", segments_created=0)
     trip_id = body.trip_id or raw.trip_id
     if not trip_id:
-        trip = find_best_trip(db, segments_data)
+        trip = find_best_trip(db, segments_data, user_id=user["id"])
         trip_id = trip.id if trip else None
     if not trip_id:
         raw.parse_status = "failed"; db.commit()
