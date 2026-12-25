@@ -18,8 +18,11 @@ from app.services.models import CHAT_MODEL, REASONING_EFFORT
 
 
 def _effort() -> dict:
-    """reasoning_effort only when the configured model takes one."""
-    return {"reasoning_effort": REASONING_EFFORT} if REASONING_EFFORT else {}
+    """Reasoning effort, only when the configured model takes one.
+
+    Nested, unlike chat.completions: the Responses API rejects `reasoning_effort`.
+    """
+    return {"reasoning": {"effort": REASONING_EFFORT}} if REASONING_EFFORT else {}
 from app.services.llm_meter import meter
 import json
 import logging
